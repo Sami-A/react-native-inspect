@@ -1,0 +1,72 @@
+export type LogLevel = 'info' | 'warn' | 'error';
+
+export interface NetworkEntry {
+  id: string;
+  timestamp: number;
+  method: string;
+  url: string;
+  status?: number;
+  duration: number;
+  requestHeaders?: Record<string, string>;
+  requestBody?: string;
+  responseHeaders?: Record<string, string>;
+  responseBody?: string;
+  error?: string;
+}
+
+export interface ErrorEntry {
+  id: string;
+  timestamp: number;
+  message: string;
+  stack?: string;
+  context?: Record<string, unknown>;
+  isFatal: boolean;
+}
+
+export interface LogEntry {
+  id: string;
+  timestamp: number;
+  level: LogLevel;
+  message: string;
+  data?: unknown;
+}
+
+export interface NetworkSummaryEntry {
+  id: string;
+  method: string;
+  url: string;
+  count: number;
+  lastStatus?: number;
+  lastDuration: number;
+  lastTimestamp: number;
+  lastError?: string;
+}
+
+export interface InspectConfig {
+  enabled: boolean;
+  maxNetworkEntries: number;
+  maxErrors: number;
+  maxLogs: number;
+  maxBodySize: number;
+}
+
+export interface InspectExport {
+  generatedAt: number;
+  networkEntries: NetworkEntry[];
+  networkSummary: NetworkSummaryEntry[];
+  errors: ErrorEntry[];
+  logs: LogEntry[];
+}
+
+export interface InspectContextValue {
+  networkEntries: NetworkEntry[];
+  errors: ErrorEntry[];
+  logs: LogEntry[];
+  log: (message: string, data?: unknown, level?: LogLevel) => void;
+  reportError: (error: unknown, context?: Record<string, unknown>) => void;
+  clearAll: () => void;
+  exportData: () => InspectExport;
+  show: () => void;
+  hide: () => void;
+  toggle: () => void;
+}
