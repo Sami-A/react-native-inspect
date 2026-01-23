@@ -32,6 +32,8 @@ export function NetworkList({ entries, onShareEntry }: NetworkListProps) {
     <FlatList
       data={entries}
       keyExtractor={(item) => item.id}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       contentContainerStyle={styles.listContent}
       ListEmptyComponent={
         <View style={styles.emptyState}>

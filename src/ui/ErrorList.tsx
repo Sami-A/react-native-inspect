@@ -23,6 +23,8 @@ export function ErrorList({ entries }: ErrorListProps) {
     <FlatList
       data={entries}
       keyExtractor={(item) => item.id}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       contentContainerStyle={styles.listContent}
       ListEmptyComponent={
         <View style={styles.emptyState}>

@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
+  Keyboard,
+  KeyboardAvoidingView,
   PanResponder,
   Platform,
   Pressable,
   SafeAreaView,
+  ScrollView,
   StyleSheet,
   StatusBar,
   Text,
@@ -34,6 +37,7 @@ type InspectPanelProps = {
 };
 
 type TabKey = "logs" | "network" | "errors";
+type NetworkStatusFilter = "all" | "success" | "error" | "pending";
 
 type TabConfig = {
   key: TabKey;
@@ -44,6 +48,16 @@ const TABS: TabConfig[] = [
   { key: "network", label: "Network" },
   { key: "logs", label: "Logs" },
   { key: "errors", label: "Errors" },
+];
+
+const NETWORK_STATUS_FILTERS: Array<{
+  key: NetworkStatusFilter;
+  label: string;
+}> = [
+  { key: "all", label: "All" },
+  { key: "success", label: "Success" },
+  { key: "error", label: "Error" },
+  { key: "pending", label: "Pending" },
 ];
 
 export function InspectPanel({
@@ -80,6 +94,9 @@ export function InspectPanel({
     network: "",
     errors: "",
   });
+  const [networkStatusFilter, setNetworkStatusFilter] =
+    useState<NetworkStatusFilter>("all");
+  const [networkMethodFilter, setNetworkMethodFilter] = useState<string>("all");
 
   useEffect(() => {
     const clamped = clamp(lastOpenHeight.current, minHeight, maxHeight);
@@ -153,13 +170,34 @@ export function InspectPanel({
     [logs, filters.logs]
   );
   const filteredNetwork = useMemo(
-    () => filterNetwork(networkEntries, filters.network),
-    [networkEntries, filters.network]
+    () =>
+      filterNetwork(
+        networkEntries,
+        filters.network,
+        networkStatusFilter,
+        networkMethodFilter
+      ),
+    [networkEntries, filters.network, networkMethodFilter, networkStatusFilter]
   );
   const filteredErrors = useMemo(
     () => filterErrors(errors, filters.errors),
     [errors, filters.errors]
   );
+
+  const networkMethods = useMemo(() => {
+    const methods = new Set<string>();
+    networkEntries.forEach((entry) => {
+      methods.add(entry.method.toUpperCase());
+    });
+
+    return ["ALL", ...Array.from(methods).sort()];
+  }, [networkEntries]);
+
+  useEffect(() => {
+    if (!networkMethods.includes(networkMethodFilter.toUpperCase())) {
+      setNetworkMethodFilter("all");
+    }
+  }, [networkMethodFilter, networkMethods]);
 
   const activeFilter = filters[activeTab];
   const filterPlaceholder =
@@ -184,122 +222,176 @@ export function InspectPanel({
         { height: heightAnim },
       ]}
       pointerEvents={visible ? "auto" : "none"}
+      onStartShouldSetResponderCapture={() => {
+        Keyboard.dismiss();
+        return false;
+      }}
     >
-      <SafeAreaView
-        style={[
-          styles.safeArea,
-          position === "top" ? styles.safeAreaTop : null,
-        ]}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        style={styles.keyboardAvoider}
       >
-        {position === "bottom" ? (
-          <View style={styles.handleContainer} {...handleResponder.panHandlers}>
-            <View style={styles.handleBar} />
-            {onTogglePosition ? (
-              <Pressable
-                onPress={onTogglePosition}
-                style={styles.handleDockToggle}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                accessibilityLabel={
-                  position === "bottom"
-                    ? "Dock inspector to top"
-                    : "Dock inspector to bottom"
-                }
-              >
-                <DockIcon position={position} />
-              </Pressable>
-            ) : null}
-          </View>
-        ) : null}
-        <View style={styles.header}>
-          <Text style={styles.title}>Inspect</Text>
-          <Pressable onPress={onClose} style={styles.headerButton}>
-            <Text style={styles.headerButtonText}>Close</Text>
-          </Pressable>
-        </View>
-
-        <View style={styles.tabBar}>
-          {TABS.map((tab) => {
-            const isActive = activeTab === tab.key;
-            return (
-              <Pressable
-                key={tab.key}
-                style={[styles.tabButton, isActive && styles.tabButtonActive]}
-                onPress={() => setActiveTab(tab.key)}
-              >
-                <Text
-                  style={[styles.tabText, isActive && styles.tabTextActive]}
+        <SafeAreaView
+          style={[
+            styles.safeArea,
+            position === "top" ? styles.safeAreaTop : styles.safeAreaBottom,
+          ]}
+        >
+          {position === "bottom" ? (
+            <View style={styles.handleContainer} {...handleResponder.panHandlers}>
+              <View style={styles.handleBar} />
+              {onTogglePosition ? (
+                <Pressable
+                  onPress={onTogglePosition}
+                  style={styles.handleDockToggle}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityLabel={
+                    position === "bottom"
+                      ? "Dock inspector to top"
+                      : "Dock inspector to bottom"
+                  }
                 >
-                  {tab.label} {tabs[tab.key]}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <View style={styles.content}>
-          {activeTab === "logs" ? <LogList entries={filteredLogs} /> : null}
-          {activeTab === "network" ? (
-            <NetworkList
-              entries={filteredNetwork}
-              onShareEntry={onShareNetworkEntry}
-            />
+                  <DockIcon position={position} />
+                </Pressable>
+              ) : null}
+            </View>
           ) : null}
-          {activeTab === "errors" ? (
-            <ErrorList entries={filteredErrors} />
-          ) : null}
-        </View>
-
-        <View style={styles.footer}>
-          <Pressable
-            style={styles.footerButton}
-            onPress={() => onClearTab(activeTab)}
-          >
-            <Text style={styles.footerButtonText}>{clearLabel}</Text>
-          </Pressable>
-          <TextInput
-            value={activeFilter}
-            onChangeText={(value) =>
-              setFilters((prev) => ({
-                ...prev,
-                [activeTab]: value,
-              }))
-            }
-            placeholder={filterPlaceholder}
-            placeholderTextColor={colors.muted}
-            style={styles.footerSearchInput}
-            autoCapitalize="none"
-            autoCorrect={false}
-            clearButtonMode="while-editing"
-            returnKeyType="search"
-          />
-          <Pressable
-            style={styles.footerIconButton}
-            onPress={onShare}
-            accessibilityLabel="Share"
-          >
-            <ShareIcon />
-          </Pressable>
-        </View>
-        {position === "top" ? (
-          <View style={styles.handleContainer} {...handleResponder.panHandlers}>
-            <View style={styles.handleBar} />
-            {onTogglePosition ? (
-              <Pressable
-                onPress={onTogglePosition}
-                style={styles.handleDockToggle}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                accessibilityLabel={
-                  position === "bottom"
-                    ? "Dock inspector to top"
-                    : "Dock inspector to bottom"
-                }
-              >
-                <DockIcon position={position} />
-              </Pressable>
-            ) : null}
+          <View style={styles.header}>
+            <Text style={styles.title}>Inspect</Text>
+            <Pressable onPress={onClose} style={styles.headerButton}>
+              <Text style={styles.headerButtonText}>Close</Text>
+            </Pressable>
           </View>
-        ) : null}
-      </SafeAreaView>
+
+          <View style={styles.tabBar}>
+            {TABS.map((tab) => {
+              const isActive = activeTab === tab.key;
+              return (
+                <Pressable
+                  key={tab.key}
+                  style={[styles.tabButton, isActive && styles.tabButtonActive]}
+                  onPress={() => setActiveTab(tab.key)}
+                >
+                  <Text style={[styles.tabText, isActive && styles.tabTextActive]}>
+                    {tab.label} {tabs[tab.key]}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {activeTab === "network" ? (
+            <View style={styles.networkFilterBar}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.filterRow}
+              >
+                <Text style={styles.filterLabel}>Status</Text>
+                {NETWORK_STATUS_FILTERS.map((filter) => {
+                  const isActive = networkStatusFilter === filter.key;
+                  return (
+                    <Pressable
+                      key={filter.key}
+                      onPress={() => setNetworkStatusFilter(filter.key)}
+                      style={[styles.filterChip, isActive && styles.filterChipActive]}
+                    >
+                      <Text
+                        style={[
+                          styles.filterText,
+                          isActive && styles.filterTextActive,
+                        ]}
+                      >
+                        {filter.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+                <View style={styles.filterDivider} />
+                <Text style={styles.filterLabel}>Method</Text>
+                {networkMethods.map((method) => {
+                  const isActive = networkMethodFilter.toUpperCase() === method;
+                  return (
+                    <Pressable
+                      key={method}
+                      onPress={() => setNetworkMethodFilter(method)}
+                      style={[styles.filterChip, isActive && styles.filterChipActive]}
+                    >
+                      <Text
+                        style={[
+                          styles.filterText,
+                          isActive && styles.filterTextActive,
+                        ]}
+                      >
+                        {method}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          ) : null}
+
+          <View style={styles.content}>
+            {activeTab === "logs" ? <LogList entries={filteredLogs} /> : null}
+            {activeTab === "network" ? (
+              <NetworkList
+                entries={filteredNetwork}
+                onShareEntry={onShareNetworkEntry}
+              />
+            ) : null}
+            {activeTab === "errors" ? <ErrorList entries={filteredErrors} /> : null}
+          </View>
+
+          <View style={styles.footer}>
+            <Pressable style={styles.footerButton} onPress={() => onClearTab(activeTab)}>
+              <Text style={styles.footerButtonText}>{clearLabel}</Text>
+            </Pressable>
+            <TextInput
+              value={activeFilter}
+              onChangeText={(value) =>
+                setFilters((prev) => ({
+                  ...prev,
+                  [activeTab]: value,
+                }))
+              }
+              placeholder={filterPlaceholder}
+              placeholderTextColor={colors.muted}
+              style={styles.footerSearchInput}
+              autoCapitalize="none"
+              autoCorrect={false}
+              clearButtonMode="while-editing"
+              returnKeyType="search"
+            />
+            <Pressable
+              style={styles.footerIconButton}
+              onPress={onShare}
+              accessibilityLabel="Share"
+            >
+              <ShareIcon />
+            </Pressable>
+          </View>
+          {position === "top" ? (
+            <View style={styles.handleContainer} {...handleResponder.panHandlers}>
+              <View style={styles.handleBar} />
+              {onTogglePosition ? (
+                <Pressable
+                  onPress={onTogglePosition}
+                  style={styles.handleDockToggle}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityLabel={
+                    position === "bottom"
+                      ? "Dock inspector to top"
+                      : "Dock inspector to bottom"
+                  }
+                >
+                  <DockIcon position={position} />
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+        </SafeAreaView>
+      </KeyboardAvoidingView>
     </Animated.View>
   );
 }
@@ -325,18 +417,50 @@ function filterLogs(entries: LogEntry[], query: string): LogEntry[] {
   });
 }
 
-function filterNetwork(entries: NetworkEntry[], query: string): NetworkEntry[] {
+function filterNetwork(
+  entries: NetworkEntry[],
+  query: string,
+  statusFilter: NetworkStatusFilter,
+  methodFilter: string
+): NetworkEntry[] {
   const normalized = normalizeQuery(query);
-  if (!normalized) {
+  const methodNormalized = methodFilter.toUpperCase();
+  const shouldFilterMethod = methodNormalized !== "ALL";
+
+  const matchesStatus = (entry: NetworkEntry): boolean => {
+    if (statusFilter === "all") {
+      return true;
+    }
+
+    if (statusFilter === "pending") {
+      return Boolean(entry.pending);
+    }
+
+    if (statusFilter === "success") {
+      return typeof entry.status === "number" && entry.status >= 200 && entry.status < 300;
+    }
+
+    return Boolean(entry.error) || (entry.status ?? 0) >= 400;
+  };
+
+  if (!normalized && statusFilter === "all" && !shouldFilterMethod) {
     return entries;
   }
 
   return entries.filter((entry) => {
+    if (!matchesStatus(entry)) {
+      return false;
+    }
+
+    if (shouldFilterMethod && entry.method.toUpperCase() !== methodNormalized) {
+      return false;
+    }
+
     const statusText = entry.status ? String(entry.status) : "";
     const haystack = `${entry.method} ${entry.url} ${statusText} ${
       entry.error ?? ""
     }`.toLowerCase();
-    return haystack.includes(normalized);
+    return normalized ? haystack.includes(normalized) : true;
   });
 }
 
@@ -398,11 +522,17 @@ const styles = StyleSheet.create({
   panelShadowBottom: {
     shadowOffset: { width: 0, height: -2 },
   },
+  keyboardAvoider: {
+    flex: 1,
+  },
   safeArea: {
     flex: 1,
   },
   safeAreaTop: {
     paddingTop: Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0,
+  },
+  safeAreaBottom: {
+    paddingBottom: Platform.OS === "android" ? spacing.lg : 0,
   },
   handleContainer: {
     position: "relative",
@@ -487,6 +617,49 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
+  },
+  networkFilterBar: {
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.xs,
+  },
+  filterRow: {
+    alignItems: "center",
+    paddingVertical: spacing.xs,
+  },
+  filterLabel: {
+    color: colors.muted,
+    fontSize: fontSizes.xs,
+    fontWeight: "600",
+    marginRight: spacing.xs,
+  },
+  filterChip: {
+    paddingVertical: 2,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceAlt,
+    marginRight: spacing.xs,
+  },
+  filterChipActive: {
+    borderColor: colors.accent,
+    backgroundColor: "rgba(34, 211, 238, 0.15)",
+  },
+  filterText: {
+    color: colors.muted,
+    fontSize: fontSizes.xs,
+    fontWeight: "600",
+  },
+  filterTextActive: {
+    color: colors.text,
+  },
+  filterDivider: {
+    width: 1,
+    height: 14,
+    backgroundColor: colors.border,
+    marginHorizontal: spacing.sm,
   },
   footer: {
     flexDirection: "row",

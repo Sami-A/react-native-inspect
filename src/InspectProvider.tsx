@@ -21,7 +21,13 @@ import {
   NetworkEntry,
   NetworkSummaryEntry,
 } from './types';
-import { CircularBuffer, KeyedCircularBuffer, generateId, safeStringify } from './utils';
+import {
+  CircularBuffer,
+  KeyedCircularBuffer,
+  generateId,
+  safeStringify,
+  truncateString,
+} from './utils';
 import { InspectBubble } from './ui/InspectBubble';
 import { InspectPanel } from './ui/InspectPanel';
 
@@ -223,7 +229,7 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
   }, []);
 
   const shareData = useCallback(async () => {
-    const message = safeStringify(exportData(), 6);
+    const message = formatSharePayload(exportData());
     if (!message) {
       return;
     }
@@ -236,7 +242,7 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
   }, [exportData]);
 
   const shareNetworkEntry = useCallback(async (entry: NetworkEntry) => {
-    const message = safeStringify(entry, 6);
+    const message = formatSharePayload(entry);
     if (!message) {
       return;
     }
@@ -357,6 +363,11 @@ function useKeyedCircularBuffer<T>(
   }
 
   return bufferRef.current.buffer;
+}
+
+function formatSharePayload(payload: unknown): string {
+  const formatted = safeStringify(payload, 6, 2);
+  return truncateString(formatted, 20000);
 }
 
 function buildNetworkSummary(entries: NetworkEntry[]): NetworkSummaryEntry[] {

@@ -3,7 +3,7 @@ export function generateId(): string {
   return `${Date.now()}-${randomPart}`;
 }
 
-export function safeStringify(value: unknown, maxDepth = 5): string {
+export function safeStringify(value: unknown, maxDepth = 5, indent = 0): string {
   const seen = new WeakSet<object>();
 
   const sanitize = (input: unknown, depth: number): unknown => {
@@ -33,10 +33,18 @@ export function safeStringify(value: unknown, maxDepth = 5): string {
   };
 
   try {
-    return JSON.stringify(sanitize(value, 0));
+    return JSON.stringify(sanitize(value, 0), null, indent);
   } catch {
-    return JSON.stringify('[Unserializable]');
+    return JSON.stringify("[Unserializable]");
   }
+}
+
+export function truncateString(value: string, maxLength: number): string {
+  if (value.length <= maxLength) {
+    return value;
+  }
+
+  return `${value.slice(0, maxLength)}\n...[truncated]`;
 }
 
 export class CircularBuffer<T> {
