@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { safeStringify } from '../utils';
 import { colors, fontSizes, radii, spacing } from './styles';
@@ -7,6 +7,7 @@ import { colors, fontSizes, radii, spacing } from './styles';
 type DataBlockProps = {
   value?: unknown;
   emptyText?: string;
+  layout?: 'wrap' | 'scroll';
 };
 
 type ParsedValue =
@@ -16,8 +17,13 @@ type ParsedValue =
 
 const MAX_COLLAPSED_LINES = 8;
 
-export function DataBlock({ value, emptyText = 'No data captured.' }: DataBlockProps) {
+export function DataBlock({
+  value,
+  emptyText = 'No data captured.',
+  layout = 'wrap',
+}: DataBlockProps) {
   const parsed = useMemo(() => parseValue(value), [value]);
+  const wrapStrings = layout === 'wrap';
 
   if (parsed.kind === 'empty') {
     return <Text style={styles.emptyText}>{emptyText}</Text>;
@@ -26,7 +32,10 @@ export function DataBlock({ value, emptyText = 'No data captured.' }: DataBlockP
   if (parsed.kind === 'text') {
     return (
       <View style={styles.textContainer}>
-        <CollapsibleText text={parsed.text} />
+        {renderScrollable(
+          <CollapsibleText text={parsed.text} wrapStrings={wrapStrings} />,
+          layout,
+        )}
       </View>
     );
   }
@@ -34,18 +43,37 @@ export function DataBlock({ value, emptyText = 'No data captured.' }: DataBlockP
   return (
     <View style={styles.jsonContainer}>
       {parsed.label ? <Text style={styles.jsonLabel}>{parsed.label}</Text> : null}
-      <JsonTree data={parsed.data} />
+      {renderScrollable(<JsonTree data={parsed.data} layout={layout} />, layout)}
     </View>
   );
 }
 
-function JsonTree({ data }: { data: unknown }) {
-  return <JsonNode value={data} depth={0} path="root" />;
+function renderScrollable(content: React.ReactNode, layout: 'wrap' | 'scroll') {
+  if (layout !== 'scroll') {
+    return content;
+  }
+
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator
+      contentContainerStyle={styles.horizontalContent}
+    >
+      {content}
+    </ScrollView>
+  );
 }
 
-function CollapsibleText({ text }: { text: string }) {
+function JsonTree({ data, layout }: { data: unknown; layout: 'wrap' | 'scroll' }) {
+  return <JsonNode value={data} depth={0} path="root" layout={layout} />;
+}
+
+function CollapsibleText({ text, wrapStrings }: { text: string; wrapStrings: boolean }) {
   const [expanded, setExpanded] = useState(false);
-  const displayText = useMemo(() => wrapLongString(text), [text]);
+  const displayText = useMemo(
+    () => wrapLongString(text, wrapStrings),
+    [text, wrapStrings],
+  );
   const { previewText, shouldToggle } = useMemo(() => {
     const lines = displayText.split('\n');
     if (lines.length <= MAX_COLLAPSED_LINES) {
@@ -77,25 +105,42 @@ type JsonNodeProps = {
   value: unknown;
   depth: number;
   path: string;
+  layout: 'wrap' | 'scroll';
 };
 
 const MAX_CHILDREN_PREVIEW = 30;
 const INDENT_PER_LEVEL = 12;
 const MAX_INDENT = 36;
 
-function JsonNode({ label, value, depth, path }: JsonNodeProps) {
+function JsonNode({ label, value, depth, path, layout }: JsonNodeProps) {
   const isExpandable = value !== null && typeof value === 'object';
   const [expanded, setExpanded] = useState(depth === 0);
   const [showAll, setShowAll] = useState(false);
 
-  const indent = Math.min(depth * INDENT_PER_LEVEL, MAX_INDENT);
+  const indent =
+    layout === 'scroll'
+      ? depth * INDENT_PER_LEVEL
+      : Math.min(depth * INDENT_PER_LEVEL, MAX_INDENT);
 
   if (!isExpandable) {
     return (
-      <View style={[styles.nodeRow, { marginLeft: indent }]}>
-        {label ? <Text style={styles.nodeKey}>{label}</Text> : null}
-        <Text selectable style={styles.nodeValue}>
-          {formatPrimitive(value)}
+      <View
+        style={[
+          styles.nodeRow,
+          layout === 'scroll' ? styles.nodeRowScroll : null,
+          { marginLeft: indent },
+        ]}
+      >
+        {label ? (
+          <Text style={[styles.nodeKey, layout === 'scroll' ? styles.nodeKeyNoWrap : null]}>
+            {`${label}:`}
+          </Text>
+        ) : null}
+        <Text
+          selectable
+          style={[styles.nodeValue, layout === 'scroll' ? styles.nodeValueNoWrap : null]}
+        >
+          {formatPrimitive(value, layout === 'wrap')}
         </Text>
       </View>
     );
@@ -108,17 +153,30 @@ function JsonNode({ label, value, depth, path }: JsonNodeProps) {
   const sliceCount = showAll ? count : Math.min(count, MAX_CHILDREN_PREVIEW);
 
   return (
-    <View style={[styles.nodeBlock, { marginLeft: indent }]}>
+    <View
+      style={[
+        styles.nodeBlock,
+        layout === 'scroll' ? styles.nodeBlockScroll : null,
+        { marginLeft: indent },
+      ]}
+    >
       <Pressable
         onPress={() => setExpanded((prev) => !prev)}
-        style={styles.nodeHeader}
+        style={[
+          styles.nodeHeader,
+          layout === 'scroll' ? styles.nodeHeaderScroll : null,
+        ]}
       >
         <Text style={styles.nodeToggle}>{expanded ? 'v' : '>'}</Text>
-        {label ? <Text style={styles.nodeKey}>{label}</Text> : null}
+        {label ? (
+          <Text style={[styles.nodeKey, layout === 'scroll' ? styles.nodeKeyNoWrap : null]}>
+            {`${label}:`}
+          </Text>
+        ) : null}
         <Text style={styles.nodeType}>{summary}</Text>
       </Pressable>
       {expanded ? (
-        <View style={styles.nodeChildren}>
+        <View style={[styles.nodeChildren, layout === 'scroll' ? styles.nodeChildrenScroll : null]}>
           {isArray
             ? (entries as unknown[]).slice(0, sliceCount).map((item, index) => (
                 <JsonNode
@@ -127,6 +185,7 @@ function JsonNode({ label, value, depth, path }: JsonNodeProps) {
                   value={item}
                   depth={depth + 1}
                   path={`${path}.${index}`}
+                  layout={layout}
                 />
               ))
             : (entries as Array<[string, unknown]>).slice(0, sliceCount).map(([key, val]) => (
@@ -136,6 +195,7 @@ function JsonNode({ label, value, depth, path }: JsonNodeProps) {
                   value={val}
                   depth={depth + 1}
                   path={`${path}.${key}`}
+                  layout={layout}
                 />
               ))}
           {!showAll && count > sliceCount ? (
@@ -149,7 +209,7 @@ function JsonNode({ label, value, depth, path }: JsonNodeProps) {
   );
 }
 
-function formatPrimitive(value: unknown): string {
+function formatPrimitive(value: unknown, wrapStrings: boolean): string {
   if (value === null) {
     return 'null';
   }
@@ -159,7 +219,7 @@ function formatPrimitive(value: unknown): string {
   }
 
   if (typeof value === 'string') {
-    return `"${wrapLongString(value)}"`;
+    return `"${wrapLongString(value, wrapStrings)}"`;
   }
 
   if (typeof value === 'number' || typeof value === 'boolean') {
@@ -173,7 +233,11 @@ function formatPrimitive(value: unknown): string {
   return safeStringify(value, 2);
 }
 
-function wrapLongString(value: string, chunkSize = 80): string {
+function wrapLongString(value: string, shouldWrap: boolean, chunkSize = 80): string {
+  if (!shouldWrap) {
+    return value;
+  }
+
   if (value.length <= chunkSize * 2) {
     return value;
   }
@@ -270,13 +334,26 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.xs,
     marginBottom: spacing.xs,
   },
+  horizontalContent: {
+    paddingBottom: spacing.xs,
+    alignSelf: 'flex-start',
+    minWidth: '100%',
+  },
   nodeBlock: {
     marginBottom: spacing.xs,
+  },
+  nodeBlockScroll: {
+    alignSelf: 'flex-start',
   },
   nodeHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
+  },
+  nodeHeaderScroll: {
+    flexWrap: 'nowrap',
+    alignSelf: 'flex-start',
+    flexShrink: 0,
   },
   nodeToggle: {
     color: colors.muted,
@@ -290,6 +367,10 @@ const styles = StyleSheet.create({
     marginRight: spacing.xs,
     flexShrink: 1,
   },
+  nodeKeyNoWrap: {
+    flexShrink: 0,
+    flexWrap: 'nowrap',
+  },
   nodeType: {
     color: colors.muted,
     fontSize: fontSizes.sm,
@@ -298,16 +379,30 @@ const styles = StyleSheet.create({
   nodeChildren: {
     marginTop: spacing.xs,
   },
+  nodeChildrenScroll: {
+    alignSelf: 'flex-start',
+  },
   nodeRow: {
     flexDirection: 'column',
     alignItems: 'flex-start',
     marginBottom: spacing.xs,
+  },
+  nodeRowScroll: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'nowrap',
+    alignSelf: 'flex-start',
+    flexShrink: 0,
   },
   nodeValue: {
     color: colors.text,
     fontSize: fontSizes.sm,
     lineHeight: 18,
     flexShrink: 1,
+  },
+  nodeValueNoWrap: {
+    flexShrink: 0,
+    flexWrap: 'nowrap',
   },
   showMoreRow: {
     marginTop: spacing.xs,

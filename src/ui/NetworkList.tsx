@@ -9,13 +9,14 @@ import { colors, fontSizes, radii, spacing } from './styles';
 
 type NetworkListProps = {
   entries: NetworkEntry[];
+  onShareEntry?: (entry: NetworkEntry) => void;
 };
 
 type ExpandedState = Record<string, boolean>;
 type DetailTab = 'request' | 'response' | 'headers';
 type DetailTabState = Record<string, DetailTab>;
 
-export function NetworkList({ entries }: NetworkListProps) {
+export function NetworkList({ entries, onShareEntry }: NetworkListProps) {
   const [expanded, setExpanded] = useState<ExpandedState>({});
   const [detailTabs, setDetailTabs] = useState<DetailTabState>({});
 
@@ -51,7 +52,22 @@ export function NetworkList({ entries }: NetworkListProps) {
                   <Text style={styles.statusText}>{statusLabel}</Text>
                 </View>
                 <Text style={styles.method}>{item.method.toUpperCase()}</Text>
-                <Text style={styles.duration}>{item.duration}ms</Text>
+                <View style={styles.rowMeta}>
+                  {onShareEntry ? (
+                    <Pressable
+                      onPress={(event) => {
+                        event.stopPropagation?.();
+                        onShareEntry(item);
+                      }}
+                      style={styles.rowShareButton}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      accessibilityLabel="Share network entry"
+                    >
+                      <RowShareIcon />
+                    </Pressable>
+                  ) : null}
+                  <Text style={styles.duration}>{formatDuration(item.duration)}</Text>
+                </View>
               </View>
               <Text style={styles.url} numberOfLines={1}>
                 {item.url}
@@ -93,11 +109,13 @@ export function NetworkList({ entries }: NetworkListProps) {
                         <View style={[styles.statusBadge, { backgroundColor: statusColor }]}>
                           <Text style={styles.statusText}>{statusLabel}</Text>
                         </View>
-                        <Text style={styles.metaText}>Duration {item.duration}ms</Text>
+                        <Text style={styles.metaText}>
+                          Duration {formatDuration(item.duration)}
+                        </Text>
                       </View>
                     </Section>
                     <Section title="Response Body">
-                      <DataBlock value={item.responseBody} />
+                      <DataBlock value={item.responseBody} layout="scroll" />
                     </Section>
                     {item.error ? (
                       <Section title="Error">
@@ -160,22 +178,38 @@ function getStatusColor(status?: number, error?: string): string {
   return colors.muted;
 }
 
+function formatDuration(durationMs: number): string {
+  if (!Number.isFinite(durationMs)) {
+    return '--';
+  }
+
+  if (durationMs < 1000) {
+    return `${Math.round(durationMs)}ms`;
+  }
+
+  const seconds = durationMs / 1000;
+  return `${seconds.toFixed(1)}s`;
+}
+
+function RowShareIcon() {
+  return (
+    <View style={styles.rowShareIcon}>
+      <View style={styles.rowShareBox} />
+      <View style={styles.rowShareArrowStem} />
+      <View style={[styles.rowShareArrowHead, styles.rowShareArrowHeadLeft]} />
+      <View style={[styles.rowShareArrowHead, styles.rowShareArrowHeadRight]} />
+    </View>
+  );
+}
+
 const DETAIL_TABS: Array<{ key: DetailTab; label: string }> = [
   { key: 'headers', label: 'Headers' },
   { key: 'request', label: 'Request' },
   { key: 'response', label: 'Response' },
 ];
 
-function getDefaultTab(entry: NetworkEntry): DetailTab {
-  if (entry.error) {
-    return 'response';
-  }
-
-  if (entry.status && entry.status >= 400) {
-    return 'response';
-  }
-
-  return 'request';
+function getDefaultTab(_entry: NetworkEntry): DetailTab {
+  return 'headers';
 }
 
 const styles = StyleSheet.create({
@@ -203,6 +237,57 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
+  rowMeta: {
+    marginLeft: 'auto',
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  rowShareButton: {
+    padding: 4,
+    marginRight: spacing.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowShareIcon: {
+    width: 14,
+    height: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowShareBox: {
+    position: 'absolute',
+    bottom: 0,
+    width: 9,
+    height: 6,
+    borderWidth: 1.2,
+    borderTopWidth: 0,
+    borderColor: colors.muted,
+    borderRadius: 2,
+  },
+  rowShareArrowStem: {
+    position: 'absolute',
+    top: -1,
+    width: 2,
+    height: 7,
+    borderRadius: 1,
+    backgroundColor: colors.muted,
+  },
+  rowShareArrowHead: {
+    position: 'absolute',
+    top: -1,
+    width: 6,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: colors.muted,
+  },
+  rowShareArrowHeadLeft: {
+    transform: [{ rotate: '-40deg' }],
+    left: 2,
+  },
+  rowShareArrowHeadRight: {
+    transform: [{ rotate: '40deg' }],
+    right: 2,
+  },
   statusBadge: {
     borderRadius: radii.pill,
     paddingHorizontal: spacing.sm,
@@ -221,7 +306,6 @@ const styles = StyleSheet.create({
     marginRight: spacing.sm,
   },
   duration: {
-    marginLeft: 'auto',
     color: colors.muted,
     fontSize: fontSizes.sm,
   },

@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { Share, StyleSheet, View } from 'react-native';
@@ -35,6 +36,7 @@ const DEFAULT_CONFIG: InspectConfig = {
   maxErrors: 50,
   maxLogs: 100,
   maxBodySize: 32 * 1024,
+  panelPosition: 'bottom',
 };
 
 const noopContext: InspectContextValue = {
@@ -62,6 +64,8 @@ type InspectProviderEnabledProps = React.PropsWithChildren<{
   config: InspectConfig;
 }>;
 
+type InspectTabKey = 'logs' | 'network' | 'errors';
+
 export function InspectProvider({ enabled, config, children }: InspectProviderProps) {
   const resolvedConfig: InspectConfig = {
     ...DEFAULT_CONFIG,
@@ -77,23 +81,15 @@ export function InspectProvider({ enabled, config, children }: InspectProviderPr
 }
 
 function InspectProviderEnabled({ config, children }: InspectProviderEnabledProps) {
-  const networkBuffer = useMemo(
-    () => new CircularBuffer<NetworkEntry>(config.maxNetworkEntries),
-    [config.maxNetworkEntries],
-  );
-  const errorBuffer = useMemo(
-    () => new CircularBuffer<ErrorEntry>(config.maxErrors),
-    [config.maxErrors],
-  );
-  const logBuffer = useMemo(
-    () => new CircularBuffer<LogEntry>(config.maxLogs),
-    [config.maxLogs],
-  );
+  const networkBuffer = useCircularBuffer<NetworkEntry>(config.maxNetworkEntries);
+  const errorBuffer = useCircularBuffer<ErrorEntry>(config.maxErrors);
+  const logBuffer = useCircularBuffer<LogEntry>(config.maxLogs);
 
   const [networkEntries, setNetworkEntries] = useState<NetworkEntry[]>([]);
   const [errors, setErrors] = useState<ErrorEntry[]>([]);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [isVisible, setIsVisible] = useState(false);
+  const [panelPosition, setPanelPosition] = useState(config.panelPosition);
 
   useEffect(() => {
     setNetworkEntries(networkBuffer.getAll());
@@ -106,6 +102,10 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
   useEffect(() => {
     setLogs(logBuffer.getAll());
   }, [logBuffer]);
+
+  useEffect(() => {
+    setPanelPosition(config.panelPosition);
+  }, [config.panelPosition]);
 
   const handleNetworkCapture = useCallback(
     (entry: NetworkEntry) => {
@@ -164,14 +164,43 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
     [errorBuffer],
   );
 
-  const clearAll = useCallback(() => {
+  const clearNetwork = useCallback(() => {
     networkBuffer.clear();
-    errorBuffer.clear();
-    logBuffer.clear();
     setNetworkEntries([]);
+  }, [networkBuffer]);
+
+  const clearErrors = useCallback(() => {
+    errorBuffer.clear();
     setErrors([]);
+  }, [errorBuffer]);
+
+  const clearLogs = useCallback(() => {
+    logBuffer.clear();
     setLogs([]);
-  }, [networkBuffer, errorBuffer, logBuffer]);
+  }, [logBuffer]);
+
+  const clearAll = useCallback(() => {
+    clearNetwork();
+    clearErrors();
+    clearLogs();
+  }, [clearNetwork, clearErrors, clearLogs]);
+
+  const clearTab = useCallback(
+    (tab: InspectTabKey) => {
+      if (tab === 'network') {
+        clearNetwork();
+        return;
+      }
+
+      if (tab === 'errors') {
+        clearErrors();
+        return;
+      }
+
+      clearLogs();
+    },
+    [clearErrors, clearLogs, clearNetwork],
+  );
 
   const exportData = useCallback((): InspectExport => {
     return {
@@ -186,6 +215,9 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
   const show = useCallback(() => setIsVisible(true), []);
   const hide = useCallback(() => setIsVisible(false), []);
   const toggle = useCallback(() => setIsVisible((prev) => !prev), []);
+  const togglePanelPosition = useCallback(() => {
+    setPanelPosition((prev) => (prev === 'bottom' ? 'top' : 'bottom'));
+  }, []);
 
   const shareData = useCallback(async () => {
     const message = safeStringify(exportData(), 6);
@@ -199,6 +231,19 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
       // Ignore share errors to avoid disrupting the host app.
     }
   }, [exportData]);
+
+  const shareNetworkEntry = useCallback(async (entry: NetworkEntry) => {
+    const message = safeStringify(entry, 6);
+    if (!message) {
+      return;
+    }
+
+    try {
+      await Share.share({ message, title: 'React Native Inspect - Network Entry' });
+    } catch {
+      // Ignore share errors to avoid disrupting the host app.
+    }
+  }, []);
 
   useEffect(() => {
     installFetchInterceptor(handleNetworkCapture, {
@@ -243,17 +288,36 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
   return (
     <InspectContext.Provider value={contextValue}>
       <View style={styles.container} pointerEvents="box-none">
-        {children}
+        {panelPosition === 'top' ? (
+          <InspectPanel
+            visible={isVisible}
+            position="top"
+            onTogglePosition={togglePanelPosition}
+            onClose={hide}
+            onClearTab={clearTab}
+            onShare={shareData}
+            onShareNetworkEntry={shareNetworkEntry}
+            networkEntries={networkEntries}
+            errors={errors}
+            logs={logs}
+          />
+        ) : null}
+        <View style={styles.appContent}>{children}</View>
+        {panelPosition === 'bottom' ? (
+          <InspectPanel
+            visible={isVisible}
+            position="bottom"
+            onTogglePosition={togglePanelPosition}
+            onClose={hide}
+            onClearTab={clearTab}
+            onShare={shareData}
+            onShareNetworkEntry={shareNetworkEntry}
+            networkEntries={networkEntries}
+            errors={errors}
+            logs={logs}
+          />
+        ) : null}
         <InspectBubble count={totalCount} onPress={toggle} hidden={isVisible} />
-        <InspectPanel
-          visible={isVisible}
-          onClose={hide}
-          onClear={clearAll}
-          onShare={shareData}
-          networkEntries={networkEntries}
-          errors={errors}
-          logs={logs}
-        />
       </View>
     </InspectContext.Provider>
   );
@@ -261,6 +325,19 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
 
 export function useInspect(): InspectContextValue {
   return useContext(InspectContext);
+}
+
+function useCircularBuffer<T>(capacity: number): CircularBuffer<T> {
+  const bufferRef = useRef<{ capacity: number; buffer: CircularBuffer<T> }>();
+
+  if (!bufferRef.current || bufferRef.current.capacity !== capacity) {
+    const previous = bufferRef.current?.buffer.getAll() ?? [];
+    const buffer = new CircularBuffer<T>(capacity);
+    previous.forEach((entry) => buffer.push(entry));
+    bufferRef.current = { capacity, buffer };
+  }
+
+  return bufferRef.current.buffer;
 }
 
 function buildNetworkSummary(entries: NetworkEntry[]): NetworkSummaryEntry[] {
@@ -297,6 +374,9 @@ function buildNetworkSummary(entries: NetworkEntry[]): NetworkSummaryEntry[] {
 
 const styles = StyleSheet.create({
   container: {
+    flex: 1,
+  },
+  appContent: {
     flex: 1,
   },
 });

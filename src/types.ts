@@ -48,6 +48,7 @@ export interface InspectConfig {
   maxErrors: number;
   maxLogs: number;
   maxBodySize: number;
+  panelPosition: 'top' | 'bottom';
 }
 
 export interface InspectExport {
