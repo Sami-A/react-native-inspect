@@ -21,7 +21,7 @@ import {
   NetworkEntry,
   NetworkSummaryEntry,
 } from './types';
-import { CircularBuffer, generateId, safeStringify } from './utils';
+import { CircularBuffer, KeyedCircularBuffer, generateId, safeStringify } from './utils';
 import { InspectBubble } from './ui/InspectBubble';
 import { InspectPanel } from './ui/InspectPanel';
 
@@ -81,7 +81,10 @@ export function InspectProvider({ enabled, config, children }: InspectProviderPr
 }
 
 function InspectProviderEnabled({ config, children }: InspectProviderEnabledProps) {
-  const networkBuffer = useCircularBuffer<NetworkEntry>(config.maxNetworkEntries);
+  const networkBuffer = useKeyedCircularBuffer<NetworkEntry>(
+    config.maxNetworkEntries,
+    (entry) => entry.id,
+  );
   const errorBuffer = useCircularBuffer<ErrorEntry>(config.maxErrors);
   const logBuffer = useCircularBuffer<LogEntry>(config.maxLogs);
 
@@ -109,7 +112,7 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
 
   const handleNetworkCapture = useCallback(
     (entry: NetworkEntry) => {
-      networkBuffer.push(entry);
+      networkBuffer.upsert(entry);
       setNetworkEntries(networkBuffer.getAll());
     },
     [networkBuffer],
@@ -334,6 +337,22 @@ function useCircularBuffer<T>(capacity: number): CircularBuffer<T> {
     const previous = bufferRef.current?.buffer.getAll() ?? [];
     const buffer = new CircularBuffer<T>(capacity);
     previous.forEach((entry) => buffer.push(entry));
+    bufferRef.current = { capacity, buffer };
+  }
+
+  return bufferRef.current.buffer;
+}
+
+function useKeyedCircularBuffer<T>(
+  capacity: number,
+  getKey: (item: T) => string,
+): KeyedCircularBuffer<T> {
+  const bufferRef = useRef<{ capacity: number; buffer: KeyedCircularBuffer<T> }>();
+
+  if (!bufferRef.current || bufferRef.current.capacity !== capacity) {
+    const previous = bufferRef.current?.buffer.getAll() ?? [];
+    const buffer = new KeyedCircularBuffer<T>(capacity, getKey);
+    previous.forEach((entry) => buffer.upsert(entry));
     bufferRef.current = { capacity, buffer };
   }
 

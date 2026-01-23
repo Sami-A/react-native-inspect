@@ -40,8 +40,15 @@ export function NetworkList({ entries, onShareEntry }: NetworkListProps) {
       }
       renderItem={({ item }) => {
         const isExpanded = Boolean(expanded[item.id]);
-        const statusLabel = item.status ? String(item.status) : item.error ? 'ERR' : '--';
-        const statusColor = getStatusColor(item.status, item.error);
+        const isPending = Boolean(item.pending);
+        const statusLabel = isPending
+          ? 'PENDING'
+          : item.status
+            ? String(item.status)
+            : item.error
+              ? 'ERR'
+              : '--';
+        const statusColor = isPending ? colors.muted : getStatusColor(item.status, item.error);
         const activeTab = detailTabs[item.id] ?? getDefaultTab(item);
 
         return (
@@ -66,7 +73,7 @@ export function NetworkList({ entries, onShareEntry }: NetworkListProps) {
                       <RowShareIcon />
                     </Pressable>
                   ) : null}
-                  <Text style={styles.duration}>{formatDuration(item.duration)}</Text>
+                  <Text style={styles.duration}>{formatDuration(item.duration, isPending)}</Text>
                 </View>
               </View>
               <Text style={styles.url} numberOfLines={1}>
@@ -110,7 +117,7 @@ export function NetworkList({ entries, onShareEntry }: NetworkListProps) {
                           <Text style={styles.statusText}>{statusLabel}</Text>
                         </View>
                         <Text style={styles.metaText}>
-                          Duration {formatDuration(item.duration)}
+                          Duration {formatDuration(item.duration, isPending)}
                         </Text>
                       </View>
                     </Section>
@@ -178,7 +185,11 @@ function getStatusColor(status?: number, error?: string): string {
   return colors.muted;
 }
 
-function formatDuration(durationMs: number): string {
+function formatDuration(durationMs: number, isPending = false): string {
+  if (isPending) {
+    return '--';
+  }
+
   if (!Number.isFinite(durationMs)) {
     return '--';
   }

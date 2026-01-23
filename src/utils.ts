@@ -62,3 +62,48 @@ export class CircularBuffer<T> {
     this.buffer = [];
   }
 }
+
+export class KeyedCircularBuffer<T> {
+  private buffer: T[] = [];
+  private indexMap = new Map<string, number>();
+  private capacity: number;
+  private getKey: (item: T) => string;
+
+  constructor(capacity: number, getKey: (item: T) => string) {
+    this.capacity = Math.max(1, capacity);
+    this.getKey = getKey;
+  }
+
+  upsert(item: T): void {
+    const key = this.getKey(item);
+    const existingIndex = this.indexMap.get(key);
+    if (existingIndex !== undefined) {
+      this.buffer[existingIndex] = item;
+      return;
+    }
+
+    if (this.buffer.length === this.capacity) {
+      this.buffer.shift();
+      this.rebuildIndexMap();
+    }
+
+    this.buffer.push(item);
+    this.indexMap.set(key, this.buffer.length - 1);
+  }
+
+  getAll(): T[] {
+    return [...this.buffer];
+  }
+
+  clear(): void {
+    this.buffer = [];
+    this.indexMap.clear();
+  }
+
+  private rebuildIndexMap(): void {
+    this.indexMap.clear();
+    this.buffer.forEach((entry, index) => {
+      this.indexMap.set(this.getKey(entry), index);
+    });
+  }
+}

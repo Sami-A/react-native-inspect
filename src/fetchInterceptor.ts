@@ -37,10 +37,22 @@ export function installFetchInterceptor(
 
   globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const startedAt = Date.now();
+    const id = generateId();
     const method = resolveMethod(input, init);
     const url = resolveUrl(input);
     const requestHeaders = resolveRequestHeaders(input, init);
     const requestBodyPromise = readRequestBody(input, init, currentOptions.maxBodySize);
+    const pendingEntry: NetworkEntry = {
+      id,
+      timestamp: startedAt,
+      method,
+      url,
+      pending: true,
+      duration: 0,
+      requestHeaders,
+    };
+
+    safeCapture(pendingEntry);
 
     try {
       const response = await originalFetch!(input as RequestInfo, init);
@@ -50,10 +62,8 @@ export function installFetchInterceptor(
       const requestBody = await requestBodyPromise;
 
       safeCapture({
-        id: generateId(),
-        timestamp: startedAt,
-        method,
-        url,
+        ...pendingEntry,
+        pending: false,
         status: response.status,
         duration,
         requestHeaders,
@@ -74,10 +84,8 @@ export function installFetchInterceptor(
             : safeStringify(error, 2);
 
       safeCapture({
-        id: generateId(),
-        timestamp: startedAt,
-        method,
-        url,
+        ...pendingEntry,
+        pending: false,
         duration,
         requestHeaders,
         requestBody,

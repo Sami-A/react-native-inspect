@@ -5,6 +5,7 @@ export interface NetworkEntry {
   timestamp: number;
   method: string;
   url: string;
+  pending?: boolean;
   status?: number;
   duration: number;
   requestHeaders?: Record<string, string>;
