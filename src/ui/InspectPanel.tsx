@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  PanResponder,
   Pressable,
   StyleSheet,
   Text,
@@ -46,19 +47,62 @@ export function InspectPanel({
   errors,
   logs,
 }: InspectPanelProps) {
-  const { height } = useWindowDimensions();
-  const panelHeight = Math.max(Math.round(height * 0.72), 320);
-  const translateY = useRef(new Animated.Value(panelHeight)).current;
+  const { height: windowHeight } = useWindowDimensions();
+  const { minHeight, maxHeight, defaultHeight } = useMemo(() => {
+    const max = Math.max(320, Math.round(windowHeight * 0.92));
+    const min = Math.max(220, Math.round(windowHeight * 0.35));
+    const initial = clamp(Math.round(windowHeight * 0.72), min, max);
+    return { minHeight: min, maxHeight: max, defaultHeight: initial };
+  }, [windowHeight]);
+  const heightAnim = useRef(new Animated.Value(defaultHeight)).current;
+  const heightRef = useRef(defaultHeight);
+  const translateY = useRef(new Animated.Value(defaultHeight)).current;
+  const dragStartHeight = useRef(defaultHeight);
   const [activeTab, setActiveTab] = useState<TabKey>('logs');
 
   useEffect(() => {
-    const toValue = visible ? 0 : panelHeight;
+    const clamped = clamp(heightRef.current, minHeight, maxHeight);
+    heightRef.current = clamped;
+    heightAnim.setValue(clamped);
+    if (!visible) {
+      translateY.setValue(clamped);
+    }
+  }, [minHeight, maxHeight, heightAnim, translateY, visible]);
+
+  useEffect(() => {
+    const toValue = visible ? 0 : heightRef.current;
     Animated.timing(translateY, {
       toValue,
-      duration: 240,
-      useNativeDriver: true,
+      duration: 220,
+      useNativeDriver: false,
     }).start();
-  }, [panelHeight, translateY, visible]);
+  }, [translateY, visible]);
+
+  const handleResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onPanResponderGrant: () => {
+          dragStartHeight.current = heightRef.current;
+        },
+        onPanResponderMove: (_, gesture) => {
+          const next = clamp(dragStartHeight.current - gesture.dy, minHeight, maxHeight);
+          heightRef.current = next;
+          heightAnim.setValue(next);
+        },
+        onPanResponderRelease: (_, gesture) => {
+          const next = clamp(dragStartHeight.current - gesture.dy, minHeight, maxHeight);
+          heightRef.current = next;
+          heightAnim.setValue(next);
+        },
+        onPanResponderTerminate: (_, gesture) => {
+          const next = clamp(dragStartHeight.current - gesture.dy, minHeight, maxHeight);
+          heightRef.current = next;
+          heightAnim.setValue(next);
+        },
+      }),
+    [heightAnim, maxHeight, minHeight],
+  );
 
   const tabs = useMemo(() => {
     return {
@@ -69,17 +113,17 @@ export function InspectPanel({
   }, [logs.length, networkEntries.length, errors.length]);
 
   return (
-    <View style={styles.overlayRoot} pointerEvents={visible ? 'auto' : 'none'}>
-      <Pressable
-        style={[styles.scrim, visible ? styles.scrimVisible : styles.scrimHidden]}
-        onPress={onClose}
-      />
+    <View style={styles.overlayRoot} pointerEvents={visible ? 'box-none' : 'none'}>
       <Animated.View
         style={[
           styles.panel,
-          { height: panelHeight, transform: [{ translateY }] },
+          { height: heightAnim, transform: [{ translateY }] },
         ]}
+        pointerEvents="auto"
       >
+        <View style={styles.handleContainer} {...handleResponder.panHandlers}>
+          <View style={styles.handleBar} />
+        </View>
         <View style={styles.header}>
           <Text style={styles.title}>Inspect</Text>
           <Pressable onPress={onClose} style={styles.headerButton}>
@@ -126,22 +170,16 @@ export function InspectPanel({
   );
 }
 
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
+
 const styles = StyleSheet.create({
   overlayRoot: {
     ...StyleSheet.absoluteFillObject,
     justifyContent: 'flex-end',
     zIndex: 9998,
     elevation: 9998,
-  },
-  scrim: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'transparent',
-  },
-  scrimVisible: {
-    backgroundColor: 'rgba(6, 9, 18, 0.45)',
-  },
-  scrimHidden: {
-    backgroundColor: 'transparent',
   },
   panel: {
     backgroundColor: colors.background,
@@ -150,6 +188,26 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: -2 },
+    elevation: 14,
+  },
+  handleContainer: {
+    alignItems: 'center',
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    backgroundColor: colors.surfaceAlt,
+  },
+  handleBar: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.muted,
+    opacity: 0.7,
   },
   header: {
     flexDirection: 'row',

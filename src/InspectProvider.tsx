@@ -244,7 +244,7 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
     <InspectContext.Provider value={contextValue}>
       <View style={styles.container} pointerEvents="box-none">
         {children}
-        {!isVisible ? <InspectBubble count={totalCount} onPress={toggle} /> : null}
+        <InspectBubble count={totalCount} onPress={toggle} hidden={isVisible} />
         <InspectPanel
           visible={isVisible}
           onClose={hide}
