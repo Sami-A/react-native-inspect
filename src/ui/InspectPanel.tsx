@@ -215,10 +215,7 @@ export function InspectPanel({
 
   return (
     <Animated.View
-      style={[
-        styles.shell,
-        { height: heightAnim },
-      ]}
+      style={[styles.shell, { height: heightAnim }]}
       pointerEvents={visible ? "auto" : "none"}
       onStartShouldSetResponderCapture={() => {
         Keyboard.dismiss();
@@ -242,159 +239,182 @@ export function InspectPanel({
               position === "top" ? styles.safeAreaTop : styles.safeAreaBottom,
             ]}
           >
-          {position === "bottom" ? (
-            <View style={styles.handleContainer} {...handleResponder.panHandlers}>
-              <View style={styles.handleBar} />
-              {onTogglePosition ? (
-                <Pressable
-                  onPress={onTogglePosition}
-                  style={styles.handleDockToggle}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  accessibilityLabel={
-                    position === "bottom"
-                      ? "Dock inspector to top"
-                      : "Dock inspector to bottom"
-                  }
-                >
-                  <DockIcon position={position} />
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
-          <View style={styles.header}>
-            <Text style={styles.title}>Inspect</Text>
-            <Pressable onPress={onClose} style={styles.headerButton}>
-              <Text style={styles.headerButtonText}>Close</Text>
-            </Pressable>
-          </View>
-
-          <View style={styles.tabBar}>
-            {TABS.map((tab) => {
-              const isActive = activeTab === tab.key;
-              return (
-                <Pressable
-                  key={tab.key}
-                  style={[styles.tabButton, isActive && styles.tabButtonActive]}
-                  onPress={() => setActiveTab(tab.key)}
-                >
-                  <Text style={[styles.tabText, isActive && styles.tabTextActive]}>
-                    {tab.label} {tabs[tab.key]}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          {activeTab === "network" ? (
-            <View style={styles.networkFilterBar}>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.filterRow}
+            {position === "bottom" ? (
+              <View
+                style={styles.handleContainer}
+                {...handleResponder.panHandlers}
               >
-                <Text style={styles.filterLabel}>Status</Text>
-                {NETWORK_STATUS_FILTERS.map((filter) => {
-                  const isActive = networkStatusFilter === filter.key;
-                  return (
-                    <Pressable
-                      key={filter.key}
-                      onPress={() => setNetworkStatusFilter(filter.key)}
-                      style={[styles.filterChip, isActive && styles.filterChipActive]}
-                    >
-                      <Text
-                        style={[
-                          styles.filterText,
-                          isActive && styles.filterTextActive,
-                        ]}
-                      >
-                        {filter.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-                <View style={styles.filterDivider} />
-                <Text style={styles.filterLabel}>Method</Text>
-                {networkMethods.map((method) => {
-                  const isActive = networkMethodFilter.toUpperCase() === method;
-                  return (
-                    <Pressable
-                      key={method}
-                      onPress={() => setNetworkMethodFilter(method)}
-                      style={[styles.filterChip, isActive && styles.filterChipActive]}
-                    >
-                      <Text
-                        style={[
-                          styles.filterText,
-                          isActive && styles.filterTextActive,
-                        ]}
-                      >
-                        {method}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            </View>
-          ) : null}
-
-          <View style={styles.content}>
-            {activeTab === "logs" ? <LogList entries={filteredLogs} /> : null}
-            {activeTab === "network" ? (
-              <NetworkList
-                entries={filteredNetwork}
-                onShareEntry={onShareNetworkEntry}
-              />
+                <View style={styles.handleBar} />
+                {onTogglePosition ? (
+                  <Pressable
+                    onPress={onTogglePosition}
+                    style={styles.handleDockToggle}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityLabel={
+                      position === "bottom"
+                        ? "Dock inspector to top"
+                        : "Dock inspector to bottom"
+                    }
+                  >
+                    <DockIcon position={position} />
+                  </Pressable>
+                ) : null}
+              </View>
             ) : null}
-            {activeTab === "errors" ? <ErrorList entries={filteredErrors} /> : null}
-          </View>
+            <View style={styles.header}>
+              <Text style={styles.title}>Inspect</Text>
+              <Pressable onPress={onClose} style={styles.headerButton}>
+                <Text style={styles.headerButtonText}>Close</Text>
+              </Pressable>
+            </View>
 
-          <View style={styles.footer}>
-            <Pressable style={styles.footerButton} onPress={() => onClearTab(activeTab)}>
-              <Text style={styles.footerButtonText}>{clearLabel}</Text>
-            </Pressable>
-            <TextInput
-              value={activeFilter}
-              onChangeText={(value) =>
-                setFilters((prev) => ({
-                  ...prev,
-                  [activeTab]: value,
-                }))
-              }
-              placeholder={filterPlaceholder}
-              placeholderTextColor={colors.muted}
-              style={styles.footerSearchInput}
-              autoCapitalize="none"
-              autoCorrect={false}
-              clearButtonMode="while-editing"
-              returnKeyType="search"
-            />
-            <Pressable
-              style={styles.footerIconButton}
-              onPress={onShare}
-              accessibilityLabel="Share"
-            >
-              <ShareIcon />
-            </Pressable>
-          </View>
-          {position === "top" ? (
-            <View style={styles.handleContainer} {...handleResponder.panHandlers}>
-              <View style={styles.handleBar} />
-              {onTogglePosition ? (
-                <Pressable
-                  onPress={onTogglePosition}
-                  style={styles.handleDockToggle}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  accessibilityLabel={
-                    position === "bottom"
-                      ? "Dock inspector to top"
-                      : "Dock inspector to bottom"
-                  }
+            <View style={styles.tabBar}>
+              {TABS.map((tab) => {
+                const isActive = activeTab === tab.key;
+                return (
+                  <Pressable
+                    key={tab.key}
+                    style={[
+                      styles.tabButton,
+                      isActive && styles.tabButtonActive,
+                    ]}
+                    onPress={() => setActiveTab(tab.key)}
+                  >
+                    <Text
+                      style={[styles.tabText, isActive && styles.tabTextActive]}
+                    >
+                      {tab.label} {tabs[tab.key]}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {activeTab === "network" ? (
+              <View style={styles.networkFilterBar}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.filterRow}
                 >
-                  <DockIcon position={position} />
-                </Pressable>
+                  <Text style={styles.filterLabel}>Status</Text>
+                  {NETWORK_STATUS_FILTERS.map((filter) => {
+                    const isActive = networkStatusFilter === filter.key;
+                    return (
+                      <Pressable
+                        key={filter.key}
+                        onPress={() => setNetworkStatusFilter(filter.key)}
+                        style={[
+                          styles.filterChip,
+                          isActive && styles.filterChipActive,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.filterText,
+                            isActive && styles.filterTextActive,
+                          ]}
+                        >
+                          {filter.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                  <View style={styles.filterDivider} />
+                  <Text style={styles.filterLabel}>Method</Text>
+                  {networkMethods.map((method) => {
+                    const isActive =
+                      networkMethodFilter.toUpperCase() === method;
+                    return (
+                      <Pressable
+                        key={method}
+                        onPress={() => setNetworkMethodFilter(method)}
+                        style={[
+                          styles.filterChip,
+                          isActive && styles.filterChipActive,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.filterText,
+                            isActive && styles.filterTextActive,
+                          ]}
+                        >
+                          {method}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            ) : null}
+
+            <View style={styles.content}>
+              {activeTab === "logs" ? <LogList entries={filteredLogs} /> : null}
+              {activeTab === "network" ? (
+                <NetworkList
+                  entries={filteredNetwork}
+                  onShareEntry={onShareNetworkEntry}
+                />
+              ) : null}
+              {activeTab === "errors" ? (
+                <ErrorList entries={filteredErrors} />
               ) : null}
             </View>
-          ) : null}
+
+            <View style={styles.footer}>
+              <Pressable
+                style={styles.footerButton}
+                onPress={() => onClearTab(activeTab)}
+              >
+                <Text style={styles.footerButtonText}>{clearLabel}</Text>
+              </Pressable>
+              <TextInput
+                value={activeFilter}
+                onChangeText={(value) =>
+                  setFilters((prev) => ({
+                    ...prev,
+                    [activeTab]: value,
+                  }))
+                }
+                placeholder={filterPlaceholder}
+                placeholderTextColor={colors.muted}
+                style={styles.footerSearchInput}
+                autoCapitalize="none"
+                autoCorrect={false}
+                clearButtonMode="while-editing"
+                returnKeyType="search"
+              />
+              <Pressable
+                style={styles.footerIconButton}
+                onPress={onShare}
+                accessibilityLabel="Share"
+              >
+                <ShareIcon />
+              </Pressable>
+            </View>
+            {position === "top" ? (
+              <View
+                style={styles.handleContainer}
+                {...handleResponder.panHandlers}
+              >
+                <View style={styles.handleBar} />
+                {onTogglePosition ? (
+                  <Pressable
+                    onPress={onTogglePosition}
+                    style={styles.handleDockToggle}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityLabel={
+                      position === "bottom"
+                        ? "Dock inspector to top"
+                        : "Dock inspector to bottom"
+                    }
+                  >
+                    <DockIcon position={position} />
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
           </SafeAreaView>
         </KeyboardAvoidingView>
       </View>
@@ -443,7 +463,11 @@ function filterNetwork(
     }
 
     if (statusFilter === "success") {
-      return typeof entry.status === "number" && entry.status >= 200 && entry.status < 300;
+      return (
+        typeof entry.status === "number" &&
+        entry.status >= 200 &&
+        entry.status < 300
+      );
     }
 
     return Boolean(entry.error) || (entry.status ?? 0) >= 400;
@@ -506,6 +530,7 @@ function ShareIcon() {
 const styles = StyleSheet.create({
   shell: {
     backgroundColor: colors.shell,
+    paddingTop: spacing.md,
   },
   panel: {
     flex: 1,
@@ -590,7 +615,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     borderRadius: radii.pill,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.pillBorder,
+    backgroundColor: colors.pillBg,
   },
   headerButtonText: {
     color: colors.text,
@@ -609,13 +635,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     borderRadius: radii.pill,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.pillBorder,
+    backgroundColor: colors.pillBg,
     marginRight: spacing.sm,
+    justifyContent: "center",
   },
   tabButtonActive: {
-    borderColor: colors.accent,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    borderColor: colors.pillBorderActive,
+    backgroundColor: colors.pillBgActive,
   },
   tabText: {
     color: colors.muted,
@@ -649,13 +676,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     borderRadius: radii.pill,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.pillBorder,
+    backgroundColor: colors.pillBg,
     marginRight: spacing.xs,
   },
   filterChipActive: {
-    borderColor: colors.accent,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    borderColor: colors.pillBorderActive,
+    backgroundColor: colors.pillBgActive,
   },
   filterText: {
     color: colors.muted,
@@ -683,7 +710,8 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     borderRadius: radii.pill,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.pillBorder,
+    backgroundColor: colors.pillBg,
     alignItems: "center",
     marginRight: spacing.md,
     flexShrink: 0,
@@ -693,8 +721,8 @@ const styles = StyleSheet.create({
     height: 36,
     borderRadius: radii.pill,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.pillBorder,
+    backgroundColor: colors.pillBg,
     paddingHorizontal: spacing.md,
     color: colors.text,
     fontSize: fontSizes.xs,
