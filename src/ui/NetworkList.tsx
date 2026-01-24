@@ -51,14 +51,17 @@ export function NetworkList({ entries, onShareEntry }: NetworkListProps) {
               ? 'ERR'
               : '--';
         const statusColor = isPending ? colors.muted : getStatusColor(item.status, item.error);
+        const badgeTone = getBadgeTone(statusColor);
         const activeTab = detailTabs[item.id] ?? getDefaultTab(item);
 
         return (
           <View style={styles.card}>
             <Pressable onPress={() => toggleExpanded(item.id)}>
               <View style={styles.rowTop}>
-                <View style={[styles.statusBadge, { backgroundColor: statusColor }]}>
-                  <Text style={styles.statusText}>{statusLabel}</Text>
+                <View style={[styles.statusBadge, badgeTone]}>
+                  <Text style={[styles.statusText, { color: statusColor }]}>
+                    {statusLabel}
+                  </Text>
                 </View>
                 <Text style={styles.method}>{item.method.toUpperCase()}</Text>
                 <View style={styles.rowMeta}>
@@ -115,8 +118,10 @@ export function NetworkList({ entries, onShareEntry }: NetworkListProps) {
                   <View>
                     <Section title="Response">
                       <View style={styles.responseMeta}>
-                        <View style={[styles.statusBadge, { backgroundColor: statusColor }]}>
-                          <Text style={styles.statusText}>{statusLabel}</Text>
+                        <View style={[styles.statusBadge, badgeTone]}>
+                          <Text style={[styles.statusText, { color: statusColor }]}>
+                            {statusLabel}
+                          </Text>
                         </View>
                         <Text style={styles.metaText}>
                           Duration {formatDuration(item.duration, isPending)}
@@ -185,6 +190,25 @@ function getStatusColor(status?: number, error?: string): string {
   }
 
   return colors.muted;
+}
+
+function getBadgeTone(color: string): { backgroundColor: string; borderColor: string } {
+  return {
+    backgroundColor: colorWithAlpha(color, 0.16),
+    borderColor: colorWithAlpha(color, 0.6),
+  };
+}
+
+function colorWithAlpha(hex: string, alpha: number): string {
+  const normalized = hex.replace('#', '');
+  if (normalized.length !== 6) {
+    return hex;
+  }
+
+  const red = parseInt(normalized.slice(0, 2), 16);
+  const green = parseInt(normalized.slice(2, 4), 16);
+  const blue = parseInt(normalized.slice(4, 6), 16);
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 }
 
 function formatDuration(durationMs: number, isPending = false): string {
@@ -306,9 +330,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
     marginRight: spacing.sm,
+    borderWidth: 1,
   },
   statusText: {
-    color: colors.background,
     fontSize: fontSizes.xs,
     fontWeight: '700',
   },

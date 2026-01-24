@@ -33,6 +33,7 @@ export function ErrorList({ entries }: ErrorListProps) {
       }
       renderItem={({ item }) => {
         const isExpanded = Boolean(expanded[item.id]);
+        const fatalTone = getBadgeTone(colors.danger);
 
         return (
           <View style={styles.card}>
@@ -42,8 +43,10 @@ export function ErrorList({ entries }: ErrorListProps) {
                   {item.message}
                 </Text>
                 {item.isFatal ? (
-                  <View style={styles.fatalBadge}>
-                    <Text style={styles.fatalText}>FATAL</Text>
+                  <View style={[styles.fatalBadge, fatalTone]}>
+                    <Text style={[styles.fatalText, { color: colors.danger }]}>
+                      FATAL
+                    </Text>
                   </View>
                 ) : null}
               </View>
@@ -72,6 +75,25 @@ function formatTimestamp(timestamp: number): string {
   } catch {
     return '';
   }
+}
+
+function getBadgeTone(color: string): { backgroundColor: string; borderColor: string } {
+  return {
+    backgroundColor: colorWithAlpha(color, 0.16),
+    borderColor: colorWithAlpha(color, 0.6),
+  };
+}
+
+function colorWithAlpha(hex: string, alpha: number): string {
+  const normalized = hex.replace('#', '');
+  if (normalized.length !== 6) {
+    return hex;
+  }
+
+  const red = parseInt(normalized.slice(0, 2), 16);
+  const green = parseInt(normalized.slice(2, 4), 16);
+  const blue = parseInt(normalized.slice(4, 6), 16);
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 }
 
 const styles = StyleSheet.create({
@@ -110,10 +132,9 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
-    backgroundColor: colors.danger,
+    borderWidth: 1,
   },
   fatalText: {
-    color: colors.background,
     fontSize: fontSizes.xs,
     fontWeight: '700',
   },

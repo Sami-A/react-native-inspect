@@ -216,9 +216,7 @@ export function InspectPanel({
   return (
     <Animated.View
       style={[
-        styles.panel,
-        position === "top" ? styles.panelTop : styles.panelBottom,
-        position === "top" ? styles.panelShadowTop : styles.panelShadowBottom,
+        styles.shell,
         { height: heightAnim },
       ]}
       pointerEvents={visible ? "auto" : "none"}
@@ -227,16 +225,23 @@ export function InspectPanel({
         return false;
       }}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={styles.keyboardAvoider}
+      <View
+        style={[
+          styles.panel,
+          position === "top" ? styles.panelTop : styles.panelBottom,
+          position === "top" ? styles.panelShadowTop : styles.panelShadowBottom,
+        ]}
       >
-        <SafeAreaView
-          style={[
-            styles.safeArea,
-            position === "top" ? styles.safeAreaTop : styles.safeAreaBottom,
-          ]}
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={styles.keyboardAvoider}
         >
+          <SafeAreaView
+            style={[
+              styles.safeArea,
+              position === "top" ? styles.safeAreaTop : styles.safeAreaBottom,
+            ]}
+          >
           {position === "bottom" ? (
             <View style={styles.handleContainer} {...handleResponder.panHandlers}>
               <View style={styles.handleBar} />
@@ -390,8 +395,9 @@ export function InspectPanel({
               ) : null}
             </View>
           ) : null}
-        </SafeAreaView>
-      </KeyboardAvoidingView>
+          </SafeAreaView>
+        </KeyboardAvoidingView>
+      </View>
     </Animated.View>
   );
 }
@@ -498,7 +504,11 @@ function ShareIcon() {
 }
 
 const styles = StyleSheet.create({
+  shell: {
+    backgroundColor: colors.shell,
+  },
   panel: {
+    flex: 1,
     backgroundColor: colors.background,
     borderWidth: 1,
     borderColor: colors.border,
@@ -605,7 +615,7 @@ const styles = StyleSheet.create({
   },
   tabButtonActive: {
     borderColor: colors.accent,
-    backgroundColor: "rgba(34, 211, 238, 0.15)",
+    backgroundColor: "rgba(255, 255, 255, 0.08)",
   },
   tabText: {
     color: colors.muted,
@@ -645,7 +655,7 @@ const styles = StyleSheet.create({
   },
   filterChipActive: {
     borderColor: colors.accent,
-    backgroundColor: "rgba(34, 211, 238, 0.15)",
+    backgroundColor: "rgba(255, 255, 255, 0.08)",
   },
   filterText: {
     color: colors.muted,

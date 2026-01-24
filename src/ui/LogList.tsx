@@ -34,13 +34,16 @@ export function LogList({ entries }: LogListProps) {
       renderItem={({ item }) => {
         const isExpanded = Boolean(expanded[item.id]);
         const levelColor = getLevelColor(item.level);
+        const badgeTone = getBadgeTone(levelColor);
 
         return (
           <View style={styles.card}>
             <Pressable onPress={() => toggleExpanded(item.id)}>
               <View style={styles.rowTop}>
-                <View style={[styles.levelBadge, { backgroundColor: levelColor }]}>
-                  <Text style={styles.levelText}>{item.level.toUpperCase()}</Text>
+                <View style={[styles.levelBadge, badgeTone]}>
+                  <Text style={[styles.levelText, { color: levelColor }]}>
+                    {item.level.toUpperCase()}
+                  </Text>
                 </View>
                 <Text style={styles.message} numberOfLines={1}>
                   {item.message}
@@ -81,6 +84,25 @@ function getLevelColor(level: LogEntry['level']): string {
   }
 }
 
+function getBadgeTone(color: string): { backgroundColor: string; borderColor: string } {
+  return {
+    backgroundColor: colorWithAlpha(color, 0.16),
+    borderColor: colorWithAlpha(color, 0.6),
+  };
+}
+
+function colorWithAlpha(hex: string, alpha: number): string {
+  const normalized = hex.replace('#', '');
+  if (normalized.length !== 6) {
+    return hex;
+  }
+
+  const red = parseInt(normalized.slice(0, 2), 16);
+  const green = parseInt(normalized.slice(2, 4), 16);
+  const blue = parseInt(normalized.slice(4, 6), 16);
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+}
+
 const styles = StyleSheet.create({
   listContent: {
     padding: spacing.lg,
@@ -111,9 +133,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
     marginRight: spacing.sm,
+    borderWidth: 1,
   },
   levelText: {
-    color: colors.background,
     fontSize: fontSizes.xs,
     fontWeight: '700',
   },
