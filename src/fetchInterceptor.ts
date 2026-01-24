@@ -118,9 +118,6 @@ function safeCapture(entry: NetworkEntry): void {
 
   try {
     captureHandler(entry);
-    if (typeof console !== 'undefined' && typeof console.log === 'function') {
-      console.log('RN-Inspect', entry);
-    }
   } catch {
     // Ignore capture errors to avoid affecting app flow.
   }

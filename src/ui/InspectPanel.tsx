@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
+  findNodeHandle,
   Keyboard,
   KeyboardAvoidingView,
   PanResponder,
@@ -38,6 +39,7 @@ type InspectPanelProps = {
 
 type TabKey = "logs" | "network" | "errors";
 type NetworkStatusFilter = "all" | "success" | "error" | "pending";
+type NetworkMethodFilter = "ALL" | "GET" | "POST" | "PUT" | "DELETE" | "PATCH";
 
 type TabConfig = {
   key: TabKey;
@@ -59,6 +61,20 @@ const NETWORK_STATUS_FILTERS: Array<{
   { key: "error", label: "Error" },
   { key: "pending", label: "Pending" },
 ];
+
+const NETWORK_METHOD_OPTIONS: NetworkMethodFilter[] = [
+  "ALL",
+  "GET",
+  "POST",
+  "PUT",
+  "DELETE",
+  "PATCH",
+];
+
+type DropdownOption<T extends string> = {
+  label: string;
+  value: T;
+};
 
 export function InspectPanel({
   visible,
@@ -96,7 +112,13 @@ export function InspectPanel({
   });
   const [networkStatusFilter, setNetworkStatusFilter] =
     useState<NetworkStatusFilter>("all");
-  const [networkMethodFilter, setNetworkMethodFilter] = useState<string>("all");
+  const [networkMethodFilter, setNetworkMethodFilter] =
+    useState<NetworkMethodFilter>("ALL");
+  const [openDropdown, setOpenDropdown] = useState<DropdownState | null>(null);
+  const panelRef = useRef<View>(null);
+  const statusTriggerRef = useRef<View>(null);
+  const methodTriggerRef = useRef<View>(null);
+  const [panelLayout, setPanelLayout] = useState({ width: 0, height: 0 });
 
   useEffect(() => {
     const clamped = clamp(lastOpenHeight.current, minHeight, maxHeight);
@@ -184,20 +206,110 @@ export function InspectPanel({
     [errors, filters.errors]
   );
 
-  const networkMethods = useMemo(() => {
-    const methods = new Set<string>();
-    networkEntries.forEach((entry) => {
-      methods.add(entry.method.toUpperCase());
-    });
-
-    return ["ALL", ...Array.from(methods).sort()];
-  }, [networkEntries]);
+  const statusOptions = useMemo<DropdownOption<NetworkStatusFilter>[]>(
+    () =>
+      NETWORK_STATUS_FILTERS.map((filter) => ({
+        label: filter.label,
+        value: filter.key,
+      })),
+    []
+  );
+  const methodOptions = useMemo<DropdownOption<NetworkMethodFilter>[]>(
+    () =>
+      NETWORK_METHOD_OPTIONS.map((method) => ({
+        label: method,
+        value: method,
+      })),
+    []
+  );
 
   useEffect(() => {
-    if (!networkMethods.includes(networkMethodFilter.toUpperCase())) {
-      setNetworkMethodFilter("all");
+    if (!visible) {
+      setOpenDropdown(null);
     }
-  }, [networkMethodFilter, networkMethods]);
+  }, [visible]);
+
+  const openDropdownMenu = useCallback(
+    (type: DropdownType) => {
+      if (openDropdown?.type === type) {
+        setOpenDropdown(null);
+        return;
+      }
+
+      const triggerRef = type === "status" ? statusTriggerRef : methodTriggerRef;
+      const options = type === "status" ? statusOptions : methodOptions;
+      const panelNode = panelRef.current;
+      const triggerNode = triggerRef.current;
+      const panelHandle = panelNode ? findNodeHandle(panelNode) : null;
+      if (!panelNode || !triggerNode || !panelHandle) {
+        return;
+      }
+
+      if (typeof (triggerNode as any).measureLayout !== "function") {
+        return;
+      }
+
+      (triggerNode as any).measureLayout(
+        panelHandle,
+        (left: number, top: number, width: number, height: number) => {
+          if (
+            !isFiniteNumber(left) ||
+            !isFiniteNumber(top) ||
+            !isFiniteNumber(width) ||
+            !isFiniteNumber(height)
+          ) {
+            return;
+          }
+
+          const panelWidth = panelLayout.width;
+          const panelHeight = panelLayout.height;
+          if (
+            !isFiniteNumber(panelWidth) ||
+            !isFiniteNumber(panelHeight) ||
+            panelWidth <= 0 ||
+            panelHeight <= 0
+          ) {
+            return;
+          }
+
+          const menuWidth = Math.max(160, width);
+          const optionHeight = 36;
+          const menuPadding = spacing.sm * 2;
+          const targetHeight = Math.min(
+            panelHeight * 0.6,
+            options.length * optionHeight + menuPadding
+          );
+          const spaceBelow = panelHeight - (top + height);
+          const spaceAbove = top;
+          const openDown = spaceBelow >= targetHeight || spaceBelow >= spaceAbove;
+          const nextTop = openDown
+            ? top + height + spacing.xs
+            : Math.max(0, top - targetHeight - spacing.xs);
+          const nextLeft = clamp(
+            left,
+            0,
+            Math.max(0, panelWidth - menuWidth)
+          );
+
+          setOpenDropdown({
+            type,
+            top: nextTop,
+            left: nextLeft,
+            width: menuWidth,
+            maxHeight: targetHeight,
+          });
+        },
+        () => undefined
+      );
+    },
+    [
+      methodOptions,
+      openDropdown?.type,
+      panelLayout.height,
+      panelLayout.width,
+      statusOptions,
+    ]
+  );
 
   const activeFilter = filters[activeTab];
   const filterPlaceholder =
@@ -215,7 +327,11 @@ export function InspectPanel({
 
   return (
     <Animated.View
-      style={[styles.shell, { height: heightAnim }]}
+      style={[
+        styles.shell,
+        { height: heightAnim },
+        !visible ? styles.shellHidden : null,
+      ]}
       pointerEvents={visible ? "auto" : "none"}
       onStartShouldSetResponderCapture={() => {
         Keyboard.dismiss();
@@ -223,6 +339,13 @@ export function InspectPanel({
       }}
     >
       <View
+        ref={panelRef}
+        onLayout={(event) => {
+          const { width, height } = event.nativeEvent.layout;
+          if (width !== panelLayout.width || height !== panelLayout.height) {
+            setPanelLayout({ width, height });
+          }
+        }}
         style={[
           styles.panel,
           position === "top" ? styles.panelTop : styles.panelBottom,
@@ -292,60 +415,23 @@ export function InspectPanel({
 
             {activeTab === "network" ? (
               <View style={styles.networkFilterBar}>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.filterRow}
-                >
-                  <Text style={styles.filterLabel}>Status</Text>
-                  {NETWORK_STATUS_FILTERS.map((filter) => {
-                    const isActive = networkStatusFilter === filter.key;
-                    return (
-                      <Pressable
-                        key={filter.key}
-                        onPress={() => setNetworkStatusFilter(filter.key)}
-                        style={[
-                          styles.filterChip,
-                          isActive && styles.filterChipActive,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.filterText,
-                            isActive && styles.filterTextActive,
-                          ]}
-                        >
-                          {filter.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
+                <View style={styles.filterDropdownRow}>
+                  <FilterDropdown
+                    label="Status"
+                    value={networkStatusFilter}
+                    options={statusOptions}
+                    triggerRef={statusTriggerRef}
+                    onOpen={() => openDropdownMenu("status")}
+                  />
                   <View style={styles.filterDivider} />
-                  <Text style={styles.filterLabel}>Method</Text>
-                  {networkMethods.map((method) => {
-                    const isActive =
-                      networkMethodFilter.toUpperCase() === method;
-                    return (
-                      <Pressable
-                        key={method}
-                        onPress={() => setNetworkMethodFilter(method)}
-                        style={[
-                          styles.filterChip,
-                          isActive && styles.filterChipActive,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.filterText,
-                            isActive && styles.filterTextActive,
-                          ]}
-                        >
-                          {method}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
+                  <FilterDropdown
+                    label="Method"
+                    value={networkMethodFilter}
+                    options={methodOptions}
+                    triggerRef={methodTriggerRef}
+                    onOpen={() => openDropdownMenu("method")}
+                  />
+                </View>
               </View>
             ) : null}
 
@@ -393,6 +479,70 @@ export function InspectPanel({
                 <ShareIcon />
               </Pressable>
             </View>
+            {openDropdown ? (
+              <View style={styles.dropdownOverlay} pointerEvents="box-none">
+                <Pressable
+                  style={styles.dropdownBackdrop}
+                  onPress={() => setOpenDropdown(null)}
+                />
+                <View
+                  style={[
+                    styles.dropdownMenu,
+                    {
+                      top: openDropdown.top,
+                      left: openDropdown.left,
+                      width: openDropdown.width,
+                      maxHeight: openDropdown.maxHeight,
+                    },
+                  ]}
+                >
+                  <ScrollView
+                    showsVerticalScrollIndicator={false}
+                    contentContainerStyle={styles.dropdownMenuContent}
+                  >
+                    {(openDropdown.type === "status"
+                      ? statusOptions
+                      : methodOptions
+                    ).map((option) => {
+                      const isActive =
+                        openDropdown.type === "status"
+                          ? option.value === networkStatusFilter
+                          : option.value === networkMethodFilter;
+                      return (
+                        <Pressable
+                          key={option.value}
+                          style={[
+                            styles.dropdownOption,
+                            isActive && styles.dropdownOptionActive,
+                          ]}
+                          onPress={() => {
+                            if (openDropdown.type === "status") {
+                              setNetworkStatusFilter(
+                                option.value as NetworkStatusFilter
+                              );
+                            } else {
+                              setNetworkMethodFilter(
+                                option.value as NetworkMethodFilter
+                              );
+                            }
+                            setOpenDropdown(null);
+                          }}
+                        >
+                          <Text
+                            style={[
+                              styles.dropdownOptionText,
+                              isActive && styles.dropdownOptionTextActive,
+                            ]}
+                          >
+                            {option.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+              </View>
+            ) : null}
             {position === "top" ? (
               <View
                 style={styles.handleContainer}
@@ -426,6 +576,10 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
+function isFiniteNumber(value: number): boolean {
+  return Number.isFinite(value);
+}
+
 function normalizeQuery(query: string): string {
   return query.trim().toLowerCase();
 }
@@ -447,7 +601,7 @@ function filterNetwork(
   entries: NetworkEntry[],
   query: string,
   statusFilter: NetworkStatusFilter,
-  methodFilter: string
+  methodFilter: NetworkMethodFilter
 ): NetworkEntry[] {
   const normalized = normalizeQuery(query);
   const methodNormalized = methodFilter.toUpperCase();
@@ -527,10 +681,64 @@ function ShareIcon() {
   );
 }
 
+type DropdownType = "status" | "method";
+
+type DropdownState = {
+  type: DropdownType;
+  top: number;
+  left: number;
+  width: number;
+  maxHeight: number;
+};
+
+type FilterDropdownProps<T extends string> = {
+  label: string;
+  value: T;
+  options: DropdownOption<T>[];
+  triggerRef: React.RefObject<View>;
+  onOpen: () => void;
+};
+
+function FilterDropdown<T extends string>({
+  label,
+  value,
+  options,
+  triggerRef,
+  onOpen,
+}: FilterDropdownProps<T>) {
+  const selected = options.find((option) => option.value === value);
+
+  return (
+    <View style={styles.dropdownRoot}>
+      <Text style={styles.filterLabel}>{label}</Text>
+      <View ref={triggerRef}>
+        <Pressable
+          style={styles.dropdownTrigger}
+          onPress={() => {
+            Keyboard.dismiss();
+            onOpen();
+          }}
+        >
+          <Text style={styles.dropdownTriggerText}>
+            {selected?.label ?? value}
+          </Text>
+          <View style={styles.dropdownCaret} />
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   shell: {
     backgroundColor: colors.shell,
     paddingTop: spacing.md,
+    overflow: "hidden",
+  },
+  shellHidden: {
+    paddingTop: 0,
+    opacity: 0,
+    backgroundColor: "transparent",
   },
   panel: {
     flex: 1,
@@ -661,9 +869,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.xs,
   },
-  filterRow: {
+  filterDropdownRow: {
+    flexDirection: "row",
     alignItems: "center",
-    paddingVertical: spacing.xs,
+    gap: spacing.sm,
   },
   filterLabel: {
     color: colors.muted,
@@ -671,32 +880,77 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     marginRight: spacing.xs,
   },
-  filterChip: {
-    paddingVertical: 2,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.pillBorder,
-    backgroundColor: colors.pillBg,
-    marginRight: spacing.xs,
-  },
-  filterChipActive: {
-    borderColor: colors.pillBorderActive,
-    backgroundColor: colors.pillBgActive,
-  },
-  filterText: {
-    color: colors.muted,
-    fontSize: fontSizes.xs,
-    fontWeight: "600",
-  },
-  filterTextActive: {
-    color: colors.text,
-  },
   filterDivider: {
     width: 1,
     height: 14,
     backgroundColor: colors.border,
     marginHorizontal: spacing.sm,
+  },
+  dropdownRoot: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  dropdownTrigger: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.pillBorder,
+    backgroundColor: colors.pillBg,
+    paddingVertical: 4,
+    paddingHorizontal: spacing.sm,
+  },
+  dropdownTriggerText: {
+    color: colors.text,
+    fontSize: fontSizes.xs,
+    fontWeight: "600",
+  },
+  dropdownCaret: {
+    width: 6,
+    height: 6,
+    borderRightWidth: 1.5,
+    borderBottomWidth: 1.5,
+    borderColor: colors.text,
+    marginLeft: spacing.xs,
+    transform: [{ rotate: "45deg" }],
+  },
+  dropdownBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "transparent",
+  },
+  dropdownOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 30,
+  },
+  dropdownMenu: {
+    position: "absolute",
+    minWidth: 160,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    zIndex: 31,
+  },
+  dropdownMenuContent: {
+    paddingBottom: spacing.xs,
+  },
+  dropdownOption: {
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.md,
+  },
+  dropdownOptionActive: {
+    backgroundColor: colors.pillBgActive,
+  },
+  dropdownOptionText: {
+    color: colors.text,
+    fontSize: fontSizes.sm,
+    fontWeight: "600",
+  },
+  dropdownOptionTextActive: {
+    color: colors.text,
   },
   footer: {
     flexDirection: "row",
