@@ -1,14 +1,23 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Animated,
   findNodeHandle,
   Keyboard,
   KeyboardAvoidingView,
+  Modal,
+  NativeModules,
   PanResponder,
   Platform,
   Pressable,
   SafeAreaView,
   ScrollView,
+  Share,
   StyleSheet,
   StatusBar,
   Text,
@@ -19,17 +28,22 @@ import {
 
 import { ErrorEntry, LogEntry, NetworkEntry } from "../types";
 import { safeStringify } from "../utils";
+import { InspectorErrorBoundary } from "./InspectorErrorBoundary";
 import { colors, fontSizes, radii, spacing } from "./styles";
+import { DataBlock } from "./DataBlock";
 import { ErrorList } from "./ErrorList";
 import { LogList } from "./LogList";
 import { NetworkList } from "./NetworkList";
+import { StorageEntry, StorageList } from "./StorageList";
+import { DockIcon, RefreshIcon, ShareIcon } from "./icons";
 
 type InspectPanelProps = {
   visible: boolean;
   position: "top" | "bottom";
   onTogglePosition?: () => void;
   onClose: () => void;
-  onClearTab: (tab: TabKey) => void;
+  onClearTab: (tab: ClearTabKey) => void;
+  onRecover?: () => void;
   onShare: () => void;
   onShareNetworkEntry?: (entry: NetworkEntry) => void;
   networkEntries: NetworkEntry[];
@@ -37,7 +51,8 @@ type InspectPanelProps = {
   logs: LogEntry[];
 };
 
-type TabKey = "logs" | "network" | "errors";
+type TabKey = "logs" | "network" | "errors" | "storage";
+type ClearTabKey = "logs" | "network" | "errors";
 type NetworkStatusFilter = "all" | "success" | "error" | "pending";
 type NetworkMethodFilter = "ALL" | "GET" | "POST" | "PUT" | "DELETE" | "PATCH";
 
@@ -50,6 +65,7 @@ const TABS: TabConfig[] = [
   { key: "network", label: "Network" },
   { key: "logs", label: "Logs" },
   { key: "errors", label: "Errors" },
+  { key: "storage", label: "Storage" },
 ];
 
 const NETWORK_STATUS_FILTERS: Array<{
@@ -76,12 +92,26 @@ type DropdownOption<T extends string> = {
   value: T;
 };
 
+type StorageAdapter = {
+  getAllKeys: () => Promise<string[]>;
+  multiGet: (keys: string[]) => Promise<Array<[string, string | null]>>;
+  getItem: (key: string) => Promise<string | null>;
+};
+
+type ClipboardAdapter = {
+  setString: (value: string) => void;
+};
+
+const MAX_STORAGE_KEYS = 200;
+const MAX_STORAGE_VALUE_LENGTH = 2000;
+
 export function InspectPanel({
   visible,
   position,
   onTogglePosition,
   onClose,
   onClearTab,
+  onRecover,
   onShare,
   onShareNetworkEntry,
   networkEntries,
@@ -96,7 +126,7 @@ export function InspectPanel({
     return { minHeight: min, maxHeight: max, defaultHeight: initial };
   }, [windowHeight]);
   const heightAnim = useRef(
-    new Animated.Value(visible ? defaultHeight : 0)
+    new Animated.Value(visible ? defaultHeight : 0),
   ).current;
   const lastOpenHeight = useRef(defaultHeight);
   const dragStartHeight = useRef(defaultHeight);
@@ -105,10 +135,12 @@ export function InspectPanel({
     logs: string;
     network: string;
     errors: string;
+    storage: string;
   }>({
     logs: "",
     network: "",
     errors: "",
+    storage: "",
   });
   const [networkStatusFilter, setNetworkStatusFilter] =
     useState<NetworkStatusFilter>("all");
@@ -119,6 +151,21 @@ export function InspectPanel({
   const statusTriggerRef = useRef<View>(null);
   const methodTriggerRef = useRef<View>(null);
   const [panelLayout, setPanelLayout] = useState({ width: 0, height: 0 });
+  const storageAdapter = useMemo(() => getStorageAdapter(), []);
+  const [storageEntries, setStorageEntries] = useState<StorageEntry[]>([]);
+  const [storageAvailable, setStorageAvailable] = useState(
+    Boolean(storageAdapter),
+  );
+  const [storageLoading, setStorageLoading] = useState(false);
+  const [storageLoaded, setStorageLoaded] = useState(false);
+  const [storageError, setStorageError] = useState<string | null>(null);
+  const [storageModal, setStorageModal] = useState<StorageModalState | null>(
+    null,
+  );
+  const [storageModalLoading, setStorageModalLoading] = useState(false);
+  const [storageModalError, setStorageModalError] = useState<string | null>(
+    null,
+  );
 
   useEffect(() => {
     const clamped = clamp(lastOpenHeight.current, minHeight, maxHeight);
@@ -150,7 +197,7 @@ export function InspectPanel({
           const next = clamp(
             dragStartHeight.current + delta,
             minHeight,
-            maxHeight
+            maxHeight,
           );
           lastOpenHeight.current = next;
           heightAnim.setValue(next);
@@ -160,7 +207,7 @@ export function InspectPanel({
           const next = clamp(
             dragStartHeight.current + delta,
             minHeight,
-            maxHeight
+            maxHeight,
           );
           lastOpenHeight.current = next;
           heightAnim.setValue(next);
@@ -170,13 +217,13 @@ export function InspectPanel({
           const next = clamp(
             dragStartHeight.current + delta,
             minHeight,
-            maxHeight
+            maxHeight,
           );
           lastOpenHeight.current = next;
           heightAnim.setValue(next);
         },
       }),
-    [heightAnim, maxHeight, minHeight, position]
+    [heightAnim, maxHeight, minHeight, position],
   );
 
   const tabs = useMemo(() => {
@@ -184,12 +231,18 @@ export function InspectPanel({
       logs: logs.length,
       network: networkEntries.length,
       errors: errors.length,
+      storage: storageEntries.length,
     };
-  }, [logs.length, networkEntries.length, errors.length]);
+  }, [
+    logs.length,
+    networkEntries.length,
+    errors.length,
+    storageEntries.length,
+  ]);
 
   const filteredLogs = useMemo(
     () => filterLogs(logs, filters.logs),
-    [logs, filters.logs]
+    [logs, filters.logs],
   );
   const filteredNetwork = useMemo(
     () =>
@@ -197,13 +250,17 @@ export function InspectPanel({
         networkEntries,
         filters.network,
         networkStatusFilter,
-        networkMethodFilter
+        networkMethodFilter,
       ),
-    [networkEntries, filters.network, networkMethodFilter, networkStatusFilter]
+    [networkEntries, filters.network, networkMethodFilter, networkStatusFilter],
   );
   const filteredErrors = useMemo(
     () => filterErrors(errors, filters.errors),
-    [errors, filters.errors]
+    [errors, filters.errors],
+  );
+  const filteredStorage = useMemo(
+    () => filterStorage(storageEntries, filters.storage),
+    [filters.storage, storageEntries],
   );
 
   const statusOptions = useMemo<DropdownOption<NetworkStatusFilter>[]>(
@@ -212,7 +269,7 @@ export function InspectPanel({
         label: filter.label,
         value: filter.key,
       })),
-    []
+    [],
   );
   const methodOptions = useMemo<DropdownOption<NetworkMethodFilter>[]>(
     () =>
@@ -220,7 +277,7 @@ export function InspectPanel({
         label: method,
         value: method,
       })),
-    []
+    [],
   );
 
   useEffect(() => {
@@ -229,6 +286,68 @@ export function InspectPanel({
     }
   }, [visible]);
 
+  useEffect(() => {
+    if (visible && !storageLoaded && !storageLoading) {
+      loadStorage();
+    }
+  }, [loadStorage, storageLoaded, storageLoading, visible]);
+
+  useEffect(() => {
+    setStorageAvailable(Boolean(storageAdapter));
+  }, [storageAdapter]);
+
+  const loadStorage = useCallback(async () => {
+    if (!storageAdapter) {
+      setStorageAvailable(false);
+      setStorageEntries([]);
+      setStorageLoaded(true);
+      return;
+    }
+
+    setStorageLoading(true);
+    setStorageError(null);
+
+    try {
+      const keys = await storageAdapter.getAllKeys();
+      const limitedKeys = keys.slice(0, MAX_STORAGE_KEYS);
+      const pairs = limitedKeys.length
+        ? await storageAdapter.multiGet(limitedKeys)
+        : [];
+      const entries = pairs
+        .map(([key, value]) => {
+          if (value === null || value === undefined) {
+            return { key, value: null, size: 0, truncated: false };
+          }
+          const size = value.length;
+          const truncated = truncateStorageValue(
+            value,
+            MAX_STORAGE_VALUE_LENGTH,
+          );
+          return {
+            key,
+            value: truncated.value,
+            size,
+            truncated: truncated.truncated,
+          };
+        })
+        .sort((a, b) => a.key.localeCompare(b.key));
+      setStorageEntries(entries);
+      setStorageAvailable(true);
+    } catch {
+      setStorageError("Unable to read AsyncStorage.");
+      setStorageEntries([]);
+    } finally {
+      setStorageLoading(false);
+      setStorageLoaded(true);
+    }
+  }, [storageAdapter]);
+
+  useEffect(() => {
+    if (activeTab === "storage" && !storageLoaded && !storageLoading) {
+      loadStorage();
+    }
+  }, [activeTab, loadStorage, storageLoaded, storageLoading]);
+
   const openDropdownMenu = useCallback(
     (type: DropdownType) => {
       if (openDropdown?.type === type) {
@@ -236,7 +355,8 @@ export function InspectPanel({
         return;
       }
 
-      const triggerRef = type === "status" ? statusTriggerRef : methodTriggerRef;
+      const triggerRef =
+        type === "status" ? statusTriggerRef : methodTriggerRef;
       const options = type === "status" ? statusOptions : methodOptions;
       const panelNode = panelRef.current;
       const triggerNode = triggerRef.current;
@@ -277,19 +397,16 @@ export function InspectPanel({
           const menuPadding = spacing.sm * 2;
           const targetHeight = Math.min(
             panelHeight * 0.6,
-            options.length * optionHeight + menuPadding
+            options.length * optionHeight + menuPadding,
           );
           const spaceBelow = panelHeight - (top + height);
           const spaceAbove = top;
-          const openDown = spaceBelow >= targetHeight || spaceBelow >= spaceAbove;
+          const openDown =
+            spaceBelow >= targetHeight || spaceBelow >= spaceAbove;
           const nextTop = openDown
             ? top + height + spacing.xs
             : Math.max(0, top - targetHeight - spacing.xs);
-          const nextLeft = clamp(
-            left,
-            0,
-            Math.max(0, panelWidth - menuWidth)
-          );
+          const nextLeft = clamp(left, 0, Math.max(0, panelWidth - menuWidth));
 
           setOpenDropdown({
             type,
@@ -299,7 +416,7 @@ export function InspectPanel({
             maxHeight: targetHeight,
           });
         },
-        () => undefined
+        () => undefined,
       );
     },
     [
@@ -308,7 +425,7 @@ export function InspectPanel({
       panelLayout.height,
       panelLayout.width,
       statusOptions,
-    ]
+    ],
   );
 
   const activeFilter = filters[activeTab];
@@ -316,14 +433,98 @@ export function InspectPanel({
     activeTab === "logs"
       ? "Filter logs"
       : activeTab === "network"
-      ? "Filter network"
-      : "Filter errors";
+        ? "Filter network"
+        : activeTab === "errors"
+          ? "Filter errors"
+          : "Filter storage keys";
   const clearLabel =
     activeTab === "logs"
       ? "Clear Logs"
       : activeTab === "network"
-      ? "Clear Network"
-      : "Clear Errors";
+        ? "Clear Network"
+        : "Clear Errors";
+  const clipboard = useMemo(() => getClipboardAdapter(), []);
+  const handleFooterAction = useCallback(() => {
+    onClearTab(activeTab);
+  }, [activeTab, onClearTab]);
+  const handleCopyText = useCallback(
+    async (text: string) => {
+      if (!text) {
+        return;
+      }
+
+      if (clipboard) {
+        clipboard.setString(text);
+        return;
+      }
+
+      try {
+        await Share.share({ message: text, title: "React Native Inspect" });
+      } catch {
+        // Ignore share errors to avoid disrupting the host app.
+      }
+    },
+    [clipboard],
+  );
+  const fetchStorageValue = useCallback(
+    async (key: string): Promise<string | null> => {
+      if (!storageAdapter) {
+        return null;
+      }
+
+      try {
+        return await storageAdapter.getItem(key);
+      } catch {
+        return null;
+      }
+    },
+    [storageAdapter],
+  );
+  const handleCopyStorageEntry = useCallback(
+    async (entry: StorageEntry) => {
+      const value = entry.truncated
+        ? await fetchStorageValue(entry.key)
+        : entry.value;
+      const payload = { key: entry.key, value };
+      const text = safeStringify(payload, 2, 2);
+      handleCopyText(text);
+    },
+    [fetchStorageValue, handleCopyText],
+  );
+  const handleCopyAllStorage = useCallback(() => {
+    if (!storageEntries.length) {
+      return;
+    }
+
+    const payload = storageEntries.map(({ key, value }) => ({ key, value }));
+    const text = safeStringify(payload, 2, 2);
+    handleCopyText(text);
+  }, [handleCopyText, storageEntries]);
+  const handleOpenStorageModal = useCallback(
+    async (entry: StorageEntry) => {
+      setStorageModalError(null);
+      setStorageModalLoading(false);
+
+      if (!entry.truncated) {
+        setStorageModal({ key: entry.key, value: entry.value });
+        return;
+      }
+
+      setStorageModal({ key: entry.key, value: null });
+      setStorageModalLoading(true);
+      const value = await fetchStorageValue(entry.key);
+      if (value === null) {
+        setStorageModalError("Unable to load full value.");
+      }
+      setStorageModal({ key: entry.key, value });
+      setStorageModalLoading(false);
+    },
+    [fetchStorageValue],
+  );
+  const footerIconAction =
+    activeTab === "storage" ? handleCopyAllStorage : onShare;
+  const footerIconLabel = activeTab === "storage" ? "Copy storage" : "Share";
+  const footerIcon = <ShareIcon />;
 
   return (
     <Animated.View
@@ -352,221 +553,260 @@ export function InspectPanel({
           position === "top" ? styles.panelShadowTop : styles.panelShadowBottom,
         ]}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          style={styles.keyboardAvoider}
-        >
-          <SafeAreaView
-            style={[
-              styles.safeArea,
-              position === "top" ? styles.safeAreaTop : styles.safeAreaBottom,
-            ]}
+        <InspectorErrorBoundary onRecover={onRecover ?? onClose}>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            style={styles.keyboardAvoider}
           >
-            {position === "bottom" ? (
-              <View
-                style={styles.handleContainer}
-                {...handleResponder.panHandlers}
-              >
-                <View style={styles.handleBar} />
-                {onTogglePosition ? (
-                  <Pressable
-                    onPress={onTogglePosition}
-                    style={styles.handleDockToggle}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                    accessibilityLabel={
-                      position === "bottom"
-                        ? "Dock inspector to top"
-                        : "Dock inspector to bottom"
-                    }
-                  >
-                    <DockIcon position={position} />
-                  </Pressable>
-                ) : null}
-              </View>
-            ) : null}
-            <View style={styles.header}>
-              <Text style={styles.title}>Inspect</Text>
-              <Pressable onPress={onClose} style={styles.headerButton}>
-                <Text style={styles.headerButtonText}>Close</Text>
-              </Pressable>
-            </View>
-
-            <View style={styles.tabBar}>
-              {TABS.map((tab) => {
-                const isActive = activeTab === tab.key;
-                return (
-                  <Pressable
-                    key={tab.key}
-                    style={[
-                      styles.tabButton,
-                      isActive && styles.tabButtonActive,
-                    ]}
-                    onPress={() => setActiveTab(tab.key)}
-                  >
-                    <Text
-                      style={[styles.tabText, isActive && styles.tabTextActive]}
-                    >
-                      {tab.label} {tabs[tab.key]}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            {activeTab === "network" ? (
-              <View style={styles.networkFilterBar}>
-                <View style={styles.filterDropdownRow}>
-                  <FilterDropdown
-                    label="Status"
-                    value={networkStatusFilter}
-                    options={statusOptions}
-                    triggerRef={statusTriggerRef}
-                    onOpen={() => openDropdownMenu("status")}
-                  />
-                  <View style={styles.filterDivider} />
-                  <FilterDropdown
-                    label="Method"
-                    value={networkMethodFilter}
-                    options={methodOptions}
-                    triggerRef={methodTriggerRef}
-                    onOpen={() => openDropdownMenu("method")}
-                  />
-                </View>
-              </View>
-            ) : null}
-
-            <View style={styles.content}>
-              {activeTab === "logs" ? <LogList entries={filteredLogs} /> : null}
-              {activeTab === "network" ? (
-                <NetworkList
-                  entries={filteredNetwork}
-                  onShareEntry={onShareNetworkEntry}
-                />
-              ) : null}
-              {activeTab === "errors" ? (
-                <ErrorList entries={filteredErrors} />
-              ) : null}
-            </View>
-
-            <View style={styles.footer}>
-              <Pressable
-                style={styles.footerButton}
-                onPress={() => onClearTab(activeTab)}
-              >
-                <Text style={styles.footerButtonText}>{clearLabel}</Text>
-              </Pressable>
-              <TextInput
-                value={activeFilter}
-                onChangeText={(value) =>
-                  setFilters((prev) => ({
-                    ...prev,
-                    [activeTab]: value,
-                  }))
-                }
-                placeholder={filterPlaceholder}
-                placeholderTextColor={colors.muted}
-                style={styles.footerSearchInput}
-                autoCapitalize="none"
-                autoCorrect={false}
-                clearButtonMode="while-editing"
-                returnKeyType="search"
-              />
-              <Pressable
-                style={styles.footerIconButton}
-                onPress={onShare}
-                accessibilityLabel="Share"
-              >
-                <ShareIcon />
-              </Pressable>
-            </View>
-            {openDropdown ? (
-              <View style={styles.dropdownOverlay} pointerEvents="box-none">
-                <Pressable
-                  style={styles.dropdownBackdrop}
-                  onPress={() => setOpenDropdown(null)}
-                />
+            <SafeAreaView
+              style={[
+                styles.safeArea,
+                position === "top" ? styles.safeAreaTop : styles.safeAreaBottom,
+              ]}
+            >
+              {position === "bottom" ? (
                 <View
-                  style={[
-                    styles.dropdownMenu,
-                    {
-                      top: openDropdown.top,
-                      left: openDropdown.left,
-                      width: openDropdown.width,
-                      maxHeight: openDropdown.maxHeight,
-                    },
-                  ]}
+                  style={styles.handleContainer}
+                  {...handleResponder.panHandlers}
                 >
-                  <ScrollView
-                    showsVerticalScrollIndicator={false}
-                    contentContainerStyle={styles.dropdownMenuContent}
-                  >
-                    {(openDropdown.type === "status"
-                      ? statusOptions
-                      : methodOptions
-                    ).map((option) => {
-                      const isActive =
-                        openDropdown.type === "status"
-                          ? option.value === networkStatusFilter
-                          : option.value === networkMethodFilter;
-                      return (
-                        <Pressable
-                          key={option.value}
-                          style={[
-                            styles.dropdownOption,
-                            isActive && styles.dropdownOptionActive,
-                          ]}
-                          onPress={() => {
-                            if (openDropdown.type === "status") {
-                              setNetworkStatusFilter(
-                                option.value as NetworkStatusFilter
-                              );
-                            } else {
-                              setNetworkMethodFilter(
-                                option.value as NetworkMethodFilter
-                              );
-                            }
-                            setOpenDropdown(null);
-                          }}
-                        >
-                          <Text
-                            style={[
-                              styles.dropdownOptionText,
-                              isActive && styles.dropdownOptionTextActive,
-                            ]}
-                          >
-                            {option.label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </ScrollView>
+                  <View style={styles.handleBar} />
+                  {onTogglePosition ? (
+                    <Pressable
+                      onPress={onTogglePosition}
+                      style={styles.handleDockToggle}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      accessibilityLabel={
+                        position === "bottom"
+                          ? "Dock inspector to top"
+                          : "Dock inspector to bottom"
+                      }
+                    >
+                      <DockIcon position={position} />
+                    </Pressable>
+                  ) : null}
                 </View>
+              ) : null}
+              <View style={styles.header}>
+                <Text style={styles.title}>Inspect</Text>
+                <Pressable onPress={onClose} style={styles.headerButton}>
+                  <Text style={styles.headerButtonText}>Close</Text>
+                </Pressable>
               </View>
-            ) : null}
-            {position === "top" ? (
-              <View
-                style={styles.handleContainer}
-                {...handleResponder.panHandlers}
-              >
-                <View style={styles.handleBar} />
-                {onTogglePosition ? (
-                  <Pressable
-                    onPress={onTogglePosition}
-                    style={styles.handleDockToggle}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                    accessibilityLabel={
-                      position === "bottom"
-                        ? "Dock inspector to top"
-                        : "Dock inspector to bottom"
-                    }
-                  >
-                    <DockIcon position={position} />
-                  </Pressable>
+
+              <View style={styles.tabBar}>
+                {TABS.map((tab) => {
+                  const isActive = activeTab === tab.key;
+                  return (
+                    <Pressable
+                      key={tab.key}
+                      style={[
+                        styles.tabButton,
+                        isActive && styles.tabButtonActive,
+                      ]}
+                      onPress={() => {
+                        if (tab.key === "storage") {
+                          loadStorage();
+                        }
+                        setActiveTab(tab.key);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.tabText,
+                          isActive && styles.tabTextActive,
+                        ]}
+                      >
+                        {tab.label} {tabs[tab.key]}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {activeTab === "network" ? (
+                <View style={styles.networkFilterBar}>
+                  <View style={styles.filterDropdownRow}>
+                    <FilterDropdown
+                      label="Status"
+                      value={networkStatusFilter}
+                      options={statusOptions}
+                      triggerRef={statusTriggerRef}
+                      onOpen={() => openDropdownMenu("status")}
+                    />
+                    <View style={styles.filterDivider} />
+                    <FilterDropdown
+                      label="Method"
+                      value={networkMethodFilter}
+                      options={methodOptions}
+                      triggerRef={methodTriggerRef}
+                      onOpen={() => openDropdownMenu("method")}
+                    />
+                  </View>
+                </View>
+              ) : null}
+
+              <View style={styles.content}>
+                {activeTab === "logs" ? (
+                  <LogList entries={filteredLogs} />
+                ) : null}
+                {activeTab === "network" ? (
+                  <NetworkList
+                    entries={filteredNetwork}
+                    onShareEntry={onShareNetworkEntry}
+                  />
+                ) : null}
+                {activeTab === "errors" ? (
+                  <ErrorList entries={filteredErrors} />
+                ) : null}
+                {activeTab === "storage" ? (
+                  <StorageList
+                    entries={filteredStorage}
+                    isAvailable={storageAvailable}
+                    isLoading={storageLoading}
+                    errorMessage={storageError}
+                    onCopyEntry={handleCopyStorageEntry}
+                    onViewEntry={handleOpenStorageModal}
+                  />
                 ) : null}
               </View>
-            ) : null}
-          </SafeAreaView>
-        </KeyboardAvoidingView>
+
+              <View style={styles.footer}>
+                {activeTab !== "storage" ? (
+                  <Pressable
+                    style={styles.footerButton}
+                    onPress={handleFooterAction}
+                  >
+                    <Text style={styles.footerButtonText}>{clearLabel}</Text>
+                  </Pressable>
+                ) : null}
+                {activeTab === "storage" ? (
+                  <Pressable
+                    style={styles.footerRefreshButton}
+                    onPress={loadStorage}
+                    accessibilityLabel="Refresh storage"
+                  >
+                    <RefreshIcon size={20} />
+                  </Pressable>
+                ) : null}
+                <TextInput
+                  value={activeFilter}
+                  onChangeText={(value) =>
+                    setFilters((prev) => ({
+                      ...prev,
+                      [activeTab]: value,
+                    }))
+                  }
+                  placeholder={filterPlaceholder}
+                  placeholderTextColor={colors.muted}
+                  style={styles.footerSearchInput}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  clearButtonMode="while-editing"
+                  returnKeyType="search"
+                />
+                <Pressable
+                  style={styles.footerIconButton}
+                  onPress={footerIconAction}
+                  accessibilityLabel={footerIconLabel}
+                >
+                  {footerIcon}
+                </Pressable>
+              </View>
+              <StorageDetailModal
+                entry={storageModal}
+                loading={storageModalLoading}
+                errorMessage={storageModalError}
+                onClose={() => setStorageModal(null)}
+              />
+              {openDropdown ? (
+                <View style={styles.dropdownOverlay} pointerEvents="box-none">
+                  <Pressable
+                    style={styles.dropdownBackdrop}
+                    onPress={() => setOpenDropdown(null)}
+                  />
+                  <View
+                    style={[
+                      styles.dropdownMenu,
+                      {
+                        top: openDropdown.top,
+                        left: openDropdown.left,
+                        width: openDropdown.width,
+                        maxHeight: openDropdown.maxHeight,
+                      },
+                    ]}
+                  >
+                    <ScrollView
+                      showsVerticalScrollIndicator={false}
+                      contentContainerStyle={styles.dropdownMenuContent}
+                    >
+                      {(openDropdown.type === "status"
+                        ? statusOptions
+                        : methodOptions
+                      ).map((option) => {
+                        const isActive =
+                          openDropdown.type === "status"
+                            ? option.value === networkStatusFilter
+                            : option.value === networkMethodFilter;
+                        return (
+                          <Pressable
+                            key={option.value}
+                            style={[
+                              styles.dropdownOption,
+                              isActive && styles.dropdownOptionActive,
+                            ]}
+                            onPress={() => {
+                              if (openDropdown.type === "status") {
+                                setNetworkStatusFilter(
+                                  option.value as NetworkStatusFilter,
+                                );
+                              } else {
+                                setNetworkMethodFilter(
+                                  option.value as NetworkMethodFilter,
+                                );
+                              }
+                              setOpenDropdown(null);
+                            }}
+                          >
+                            <Text
+                              style={[
+                                styles.dropdownOptionText,
+                                isActive && styles.dropdownOptionTextActive,
+                              ]}
+                            >
+                              {option.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                  </View>
+                </View>
+              ) : null}
+              {position === "top" ? (
+                <View
+                  style={styles.handleContainer}
+                  {...handleResponder.panHandlers}
+                >
+                  <View style={styles.handleBar} />
+                  {onTogglePosition ? (
+                    <Pressable
+                      onPress={onTogglePosition}
+                      style={styles.handleDockToggle}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      accessibilityLabel={
+                        position === "bottom"
+                          ? "Dock inspector to top"
+                          : "Dock inspector to bottom"
+                      }
+                    >
+                      <DockIcon position={position} />
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : null}
+            </SafeAreaView>
+          </KeyboardAvoidingView>
+        </InspectorErrorBoundary>
       </View>
     </Animated.View>
   );
@@ -601,7 +841,7 @@ function filterNetwork(
   entries: NetworkEntry[],
   query: string,
   statusFilter: NetworkStatusFilter,
-  methodFilter: NetworkMethodFilter
+  methodFilter: NetworkMethodFilter,
 ): NetworkEntry[] {
   const normalized = normalizeQuery(query);
   const methodNormalized = methodFilter.toUpperCase();
@@ -663,21 +903,231 @@ function filterErrors(entries: ErrorEntry[], query: string): ErrorEntry[] {
   });
 }
 
-function DockIcon({ position }: { position: "top" | "bottom" }) {
-  const rotation = position === "bottom" ? "-135deg" : "45deg";
-  return (
-    <View style={[styles.dockChevron, { transform: [{ rotate: rotation }] }]} />
-  );
+function filterStorage(entries: StorageEntry[], query: string): StorageEntry[] {
+  const normalized = normalizeQuery(query);
+  if (!normalized) {
+    return entries;
+  }
+
+  return entries.filter((entry) => {
+    const haystack = `${entry.key} ${entry.value ?? ""}`.toLowerCase();
+    return haystack.includes(normalized);
+  });
 }
 
-function ShareIcon() {
+type StorageModalState = {
+  key: string;
+  value: string | null;
+};
+
+function truncateStorageValue(
+  value: string,
+  maxLength: number,
+): { value: string; truncated: boolean } {
+  if (value.length <= maxLength) {
+    return { value, truncated: false };
+  }
+
+  return { value: value.slice(0, maxLength), truncated: true };
+}
+
+function getStorageAdapter(): StorageAdapter | null {
+  const jsModule = getAsyncStorageModule();
+  if (
+    jsModule &&
+    typeof (jsModule as { getAllKeys?: unknown }).getAllKeys === "function" &&
+    typeof (jsModule as { multiGet?: unknown }).multiGet === "function"
+  ) {
+    const getAllKeys = (
+      jsModule as { getAllKeys: () => Promise<string[]> }
+    ).getAllKeys.bind(jsModule);
+    const multiGet = (
+      jsModule as {
+        multiGet: (keys: string[]) => Promise<Array<[string, string | null]>>;
+      }
+    ).multiGet.bind(jsModule);
+    const getItem = async (key: string) => {
+      if (typeof (jsModule as { getItem?: unknown }).getItem === "function") {
+        return (
+          jsModule as { getItem: (key: string) => Promise<string | null> }
+        ).getItem(key);
+      }
+      const pairs = await multiGet([key]);
+      return pairs[0]?.[1] ?? null;
+    };
+    return {
+      getAllKeys,
+      multiGet,
+      getItem,
+    };
+  }
+
+  const nativeModule =
+    (NativeModules as { RNCAsyncStorage?: unknown }).RNCAsyncStorage ??
+    (NativeModules as { RCTAsyncStorage?: unknown }).RCTAsyncStorage ??
+    (NativeModules as { RNAsyncStorage?: unknown }).RNAsyncStorage ??
+    (NativeModules as { AsyncStorage?: unknown }).AsyncStorage;
+
+  if (
+    !nativeModule ||
+    typeof (nativeModule as { getAllKeys?: unknown }).getAllKeys !==
+      "function" ||
+    typeof (nativeModule as { multiGet?: unknown }).multiGet !== "function"
+  ) {
+    return null;
+  }
+
+  const getAllKeys = (
+    nativeModule as { getAllKeys: (...args: unknown[]) => unknown }
+  ).getAllKeys.bind(nativeModule);
+  const multiGet = (
+    nativeModule as { multiGet: (...args: unknown[]) => unknown }
+  ).multiGet.bind(nativeModule);
+  const getItem = async (key: string) => {
+    const pairs = await callNativeStorage(
+      multiGet,
+      [[key]],
+      [] as Array<[string, string | null]>,
+    );
+    return pairs[0]?.[1] ?? null;
+  };
+
+  return {
+    getAllKeys: () => callNativeStorage(getAllKeys, [], []),
+    multiGet: (keys: string[]) =>
+      callNativeStorage(multiGet, [keys], [] as Array<[string, string | null]>),
+    getItem,
+  };
+}
+
+function getAsyncStorageModule(): unknown | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const module = require("@react-native-async-storage/async-storage");
+    if (module && module.default) {
+      return module.default;
+    }
+    return module;
+  } catch {
+    return null;
+  }
+}
+
+function getClipboardAdapter(): ClipboardAdapter | null {
+  const nativeModule =
+    (NativeModules as { RNCClipboard?: unknown }).RNCClipboard ??
+    (NativeModules as { Clipboard?: unknown }).Clipboard;
+
+  if (
+    !nativeModule ||
+    typeof (nativeModule as { setString?: unknown }).setString !== "function"
+  ) {
+    return null;
+  }
+
+  const setString = (
+    nativeModule as { setString: (value: string) => void }
+  ).setString.bind(nativeModule);
+
+  return { setString };
+}
+
+function callNativeStorage<T>(
+  fn: (...args: unknown[]) => unknown,
+  args: unknown[],
+  fallback: T,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+
+    const handleResult = (error: unknown, result: T) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      const hasError = Array.isArray(error)
+        ? error.some(Boolean)
+        : Boolean(error);
+      if (hasError) {
+        reject(error);
+        return;
+      }
+      resolve(result ?? fallback);
+    };
+
+    const maybePromise = fn(...args, handleResult);
+    if (
+      maybePromise &&
+      typeof (maybePromise as Promise<T>).then === "function"
+    ) {
+      (maybePromise as Promise<T>)
+        .then((result) => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          resolve(result ?? fallback);
+        })
+        .catch((error) => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          reject(error);
+        });
+    }
+  });
+}
+
+type StorageDetailModalProps = {
+  entry: StorageModalState | null;
+  loading: boolean;
+  errorMessage: string | null;
+  onClose: () => void;
+};
+
+function StorageDetailModal({
+  entry,
+  loading,
+  errorMessage,
+  onClose,
+}: StorageDetailModalProps) {
+  if (!entry) {
+    return null;
+  }
+
   return (
-    <View style={styles.shareIcon}>
-      <View style={styles.shareBox} />
-      <View style={styles.shareArrowStem} />
-      <View style={[styles.shareArrowHead, styles.shareArrowHeadLeft]} />
-      <View style={[styles.shareArrowHead, styles.shareArrowHeadRight]} />
-    </View>
+    <Modal
+      visible={Boolean(entry)}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+    >
+      <View style={styles.storageModalBackdrop}>
+        <View style={styles.storageModalCard}>
+          <View style={styles.storageModalHeader}>
+            <Text style={styles.storageModalTitle}>Storage value</Text>
+            <Pressable onPress={onClose} style={styles.storageModalClose}>
+              <Text style={styles.storageModalCloseText}>Close</Text>
+            </Pressable>
+          </View>
+          <Text style={styles.storageModalKey} numberOfLines={2}>
+            {entry.key}
+          </Text>
+          {loading ? (
+            <Text style={styles.storageModalStatus}>Loading…</Text>
+          ) : errorMessage ? (
+            <Text style={styles.storageModalStatus}>{errorMessage}</Text>
+          ) : (
+            <DataBlock
+              value={entry.value}
+              emptyText="Empty value."
+              layout="scroll"
+            />
+          )}
+        </View>
+      </View>
+    </Modal>
   );
 }
 
@@ -772,7 +1222,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   safeAreaTop: {
-    paddingTop: Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0,
+    paddingTop: Platform.OS === "android" ? (StatusBar.currentHeight ?? 0) : 0,
   },
   safeAreaBottom: {
     paddingBottom: Platform.OS === "android" ? spacing.lg : 0,
@@ -952,6 +1402,53 @@ const styles = StyleSheet.create({
   dropdownOptionTextActive: {
     color: colors.text,
   },
+  storageModalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.5)",
+    justifyContent: "center",
+    padding: spacing.lg,
+  },
+  storageModalCard: {
+    backgroundColor: colors.background,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.lg,
+    maxHeight: "80%",
+  },
+  storageModalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: spacing.sm,
+  },
+  storageModalTitle: {
+    color: colors.text,
+    fontSize: fontSizes.md,
+    fontWeight: "700",
+  },
+  storageModalClose: {
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.pillBorder,
+    backgroundColor: colors.pillBg,
+  },
+  storageModalCloseText: {
+    color: colors.text,
+    fontSize: fontSizes.xs,
+    fontWeight: "600",
+  },
+  storageModalKey: {
+    color: colors.muted,
+    fontSize: fontSizes.xs,
+    marginBottom: spacing.sm,
+  },
+  storageModalStatus: {
+    color: colors.muted,
+    fontSize: fontSizes.sm,
+  },
   footer: {
     flexDirection: "row",
     padding: spacing.lg,
@@ -982,6 +1479,17 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.xs,
     marginRight: spacing.sm,
   },
+  footerRefreshButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.pillBorder,
+    backgroundColor: colors.pillBg,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: spacing.sm,
+  },
   footerIconButton: {
     width: 32,
     height: 32,
@@ -1002,52 +1510,5 @@ const styles = StyleSheet.create({
   },
   footerPrimaryText: {
     color: colors.background,
-  },
-  dockChevron: {
-    width: 12,
-    height: 12,
-    borderRightWidth: 2,
-    borderBottomWidth: 2,
-    borderColor: colors.text,
-  },
-  shareIcon: {
-    width: 18,
-    height: 18,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  shareBox: {
-    position: "absolute",
-    bottom: 1,
-    width: 12,
-    height: 8,
-    borderWidth: 1.2,
-    borderTopWidth: 0,
-    borderColor: colors.text,
-    borderRadius: 2,
-  },
-  shareArrowStem: {
-    position: "absolute",
-    top: 0,
-    width: 2,
-    height: 9,
-    borderRadius: 1,
-    backgroundColor: colors.text,
-  },
-  shareArrowHead: {
-    position: "absolute",
-    top: 0,
-    width: 7,
-    height: 2.2,
-    borderRadius: 1,
-    backgroundColor: colors.text,
-  },
-  shareArrowHeadLeft: {
-    transform: [{ rotate: "-40deg" }],
-    left: 3,
-  },
-  shareArrowHeadRight: {
-    transform: [{ rotate: "40deg" }],
-    right: 3,
   },
 });

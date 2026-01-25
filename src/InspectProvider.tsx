@@ -29,6 +29,7 @@ import {
   truncateString,
 } from './utils';
 import { InspectBubble } from './ui/InspectBubble';
+import { InspectorErrorBoundary } from './ui/InspectorErrorBoundary';
 import { InspectPanel } from './ui/InspectPanel';
 
 export type InspectProviderProps = React.PropsWithChildren<{
@@ -227,6 +228,10 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
   const togglePanelPosition = useCallback(() => {
     setPanelPosition((prev) => (prev === 'bottom' ? 'top' : 'bottom'));
   }, []);
+  const handleInspectorRecover = useCallback(() => {
+    setIsVisible(false);
+    setPanelPosition(config.panelPosition);
+  }, [config.panelPosition]);
 
   const shareData = useCallback(async () => {
     const message = formatSharePayload(exportData());
@@ -297,6 +302,7 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
   return (
     <InspectContext.Provider value={contextValue}>
       <View style={styles.container} pointerEvents="box-none">
+        <View style={styles.appContent}>{children}</View>
         {panelPosition === 'top' ? (
           <InspectPanel
             visible={isVisible}
@@ -304,6 +310,7 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
             onTogglePosition={togglePanelPosition}
             onClose={hide}
             onClearTab={clearTab}
+            onRecover={handleInspectorRecover}
             onShare={shareData}
             onShareNetworkEntry={shareNetworkEntry}
             networkEntries={networkEntries}
@@ -311,7 +318,6 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
             logs={logs}
           />
         ) : null}
-        <View style={styles.appContent}>{children}</View>
         {panelPosition === 'bottom' ? (
           <InspectPanel
             visible={isVisible}
@@ -319,6 +325,7 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
             onTogglePosition={togglePanelPosition}
             onClose={hide}
             onClearTab={clearTab}
+            onRecover={handleInspectorRecover}
             onShare={shareData}
             onShareNetworkEntry={shareNetworkEntry}
             networkEntries={networkEntries}
@@ -326,7 +333,9 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
             logs={logs}
           />
         ) : null}
-        <InspectBubble count={totalCount} onPress={toggle} hidden={isVisible} />
+        <InspectorErrorBoundary onRecover={handleInspectorRecover}>
+          <InspectBubble count={totalCount} onPress={toggle} hidden={isVisible} />
+        </InspectorErrorBoundary>
       </View>
     </InspectContext.Provider>
   );
