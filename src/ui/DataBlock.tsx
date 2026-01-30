@@ -112,7 +112,7 @@ const MAX_CHILDREN_PREVIEW = 30;
 const INDENT_PER_LEVEL = 12;
 const MAX_INDENT = 36;
 
-function JsonNode({ label, value, depth, path, layout }: JsonNodeProps) {
+const JsonNode: React.FC<JsonNodeProps> = ({ label, value, depth, path, layout }) => {
   const isExpandable = value !== null && typeof value === 'object';
   const [expanded, setExpanded] = useState(depth === 0);
   const [showAll, setShowAll] = useState(false);
@@ -207,7 +207,7 @@ function JsonNode({ label, value, depth, path, layout }: JsonNodeProps) {
       ) : null}
     </View>
   );
-}
+};
 
 function formatPrimitive(value: unknown, wrapStrings: boolean): string {
   if (value === null) {

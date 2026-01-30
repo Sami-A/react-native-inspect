@@ -262,15 +262,20 @@ function serializeFormData(formData: FormData): string {
   const maxEntries = 24;
 
   try {
-    if (typeof (formData as { entries?: () => Iterable<[string, unknown]> }).entries === 'function') {
-      for (const [key, value] of formData.entries()) {
+    const entriesFn = (formData as { entries?: () => Iterable<[string, unknown]> }).entries;
+    if (typeof entriesFn === 'function') {
+      for (const [key, value] of entriesFn.call(formData)) {
         entries.push({ key, value: formatFormValue(value) });
         if (entries.length >= maxEntries) {
           break;
         }
       }
-    } else if (Array.isArray((formData as { _parts?: Array<[string, unknown]> })._parts)) {
-      for (const [key, value] of (formData as { _parts: Array<[string, unknown]> })._parts) {
+    } else if (
+      Array.isArray((formData as unknown as { _parts?: Array<[string, unknown]> })._parts)
+    ) {
+      for (const [key, value] of (
+        formData as unknown as { _parts: Array<[string, unknown]> }
+      )._parts) {
         entries.push({ key, value: formatFormValue(value) });
         if (entries.length >= maxEntries) {
           break;

@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": false,
+    "outDir": "lib",
+    "rootDir": "src",
+    "strict": false,
+    "noImplicitAny": false,
+    "jsx": "react-jsx",
+    "lib": ["ES2019", "DOM", "DOM.Iterable"]
+  },
+  "include": ["src"],
+  "exclude": ["example", "lib"]
+}

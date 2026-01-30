@@ -1,0 +1,21 @@
+# Node / Expo
+node_modules/
+yarn-error.log
+npm-debug.log*
+expo-debug.log
+.expo/
+web-build/
+
+# Build output
+lib/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Misc
+*.tgz
+*.log

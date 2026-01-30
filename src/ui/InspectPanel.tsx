@@ -280,22 +280,6 @@ export function InspectPanel({
     [],
   );
 
-  useEffect(() => {
-    if (!visible) {
-      setOpenDropdown(null);
-    }
-  }, [visible]);
-
-  useEffect(() => {
-    if (visible && !storageLoaded && !storageLoading) {
-      loadStorage();
-    }
-  }, [loadStorage, storageLoaded, storageLoading, visible]);
-
-  useEffect(() => {
-    setStorageAvailable(Boolean(storageAdapter));
-  }, [storageAdapter]);
-
   const loadStorage = useCallback(async () => {
     if (!storageAdapter) {
       setStorageAvailable(false);
@@ -340,6 +324,22 @@ export function InspectPanel({
       setStorageLoading(false);
       setStorageLoaded(true);
     }
+  }, [storageAdapter]);
+
+  useEffect(() => {
+    if (!visible) {
+      setOpenDropdown(null);
+    }
+  }, [visible]);
+
+  useEffect(() => {
+    if (visible && !storageLoaded && !storageLoading) {
+      loadStorage();
+    }
+  }, [loadStorage, storageLoaded, storageLoading, visible]);
+
+  useEffect(() => {
+    setStorageAvailable(Boolean(storageAdapter));
   }, [storageAdapter]);
 
   useEffect(() => {
@@ -445,6 +445,9 @@ export function InspectPanel({
         : "Clear Errors";
   const clipboard = useMemo(() => getClipboardAdapter(), []);
   const handleFooterAction = useCallback(() => {
+    if (activeTab === "storage") {
+      return;
+    }
     onClearTab(activeTab);
   }, [activeTab, onClearTab]);
   const handleCopyText = useCallback(
@@ -575,11 +578,7 @@ export function InspectPanel({
                       onPress={onTogglePosition}
                       style={styles.handleDockToggle}
                       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                      accessibilityLabel={
-                        position === "bottom"
-                          ? "Dock inspector to top"
-                          : "Dock inspector to bottom"
-                      }
+                      accessibilityLabel="Dock inspector to bottom"
                     >
                       <DockIcon position={position} />
                     </Pressable>
@@ -793,11 +792,7 @@ export function InspectPanel({
                       onPress={onTogglePosition}
                       style={styles.handleDockToggle}
                       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                      accessibilityLabel={
-                        position === "bottom"
-                          ? "Dock inspector to top"
-                          : "Dock inspector to bottom"
-                      }
+                      accessibilityLabel="Dock inspector to bottom"
                     >
                       <DockIcon position={position} />
                     </Pressable>
