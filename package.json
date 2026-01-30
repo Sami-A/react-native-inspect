@@ -1,15 +1,23 @@
 {
-  "name": "react-native-inspect",
+  "name": "@sami-a/react-native-inspect",
   "version": "0.0.1",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
   "react-native": "lib/index.js",
   "files": [
-    "lib/"
+    "lib/index.js",
+    "lib/index.d.ts"
   ],
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "obfuscate": "javascript-obfuscator lib --output lib --compact true --self-defending true --string-array true --string-array-encoding base64"
+    "build": "yarn clean && yarn typecheck && yarn bundle && yarn types",
+    "clean": "rm -rf lib",
+    "typecheck": "tsc -p tsconfig.build.json --noEmit",
+    "bundle": "esbuild src/index.ts --bundle --platform=node --format=cjs --external:react --external:react-native --outfile=lib/index.js",
+    "types": "dts-bundle-generator -o lib/index.d.ts src/index.ts",
+    "obfuscate": "javascript-obfuscator lib/index.js --output lib/index.js --compact true --self-defending true --string-array true --string-array-encoding base64"
   },
   "peerDependencies": {
     "react": ">=16.8",
@@ -17,6 +25,8 @@
   },
   "devDependencies": {
     "@types/react": "^18.2.79",
+    "dts-bundle-generator": "^9.5.1",
+    "esbuild": "^0.20.2",
     "javascript-obfuscator": "^4.0.2",
     "react": "^18.2.0",
     "react-native": "0.73.6",

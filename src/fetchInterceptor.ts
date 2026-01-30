@@ -326,7 +326,7 @@ function headersToObject(headers: HeadersInit): Record<string, string> | undefin
     const result: Record<string, string> = {};
 
     if (typeof Headers !== 'undefined' && headers instanceof Headers) {
-      headers.forEach((value, key) => {
+      headers.forEach((value: string, key: string) => {
         result[key] = value;
       });
       return result;
@@ -339,7 +339,7 @@ function headersToObject(headers: HeadersInit): Record<string, string> | undefin
       return result;
     }
 
-    for (const [key, value] of Object.entries(headers)) {
+    for (const [key, value] of Object.entries(headers as Record<string, string>)) {
       result[key] = String(value);
     }
 
