@@ -299,40 +299,28 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
 
   const totalCount = networkEntries.length + errors.length + logs.length;
 
+  const inspectPanel = (
+    <InspectPanel
+      visible={isVisible}
+      position={panelPosition}
+      onTogglePosition={togglePanelPosition}
+      onClose={hide}
+      onClearTab={clearTab}
+      onRecover={handleInspectorRecover}
+      onShare={shareData}
+      onShareNetworkEntry={shareNetworkEntry}
+      networkEntries={networkEntries}
+      errors={errors}
+      logs={logs}
+    />
+  );
+
   return (
     <InspectContext.Provider value={contextValue}>
       <View style={styles.container} pointerEvents="box-none">
+        {panelPosition === 'top' ? inspectPanel : null}
         <View style={styles.appContent}>{children}</View>
-        {panelPosition === 'top' ? (
-          <InspectPanel
-            visible={isVisible}
-            position="top"
-            onTogglePosition={togglePanelPosition}
-            onClose={hide}
-            onClearTab={clearTab}
-            onRecover={handleInspectorRecover}
-            onShare={shareData}
-            onShareNetworkEntry={shareNetworkEntry}
-            networkEntries={networkEntries}
-            errors={errors}
-            logs={logs}
-          />
-        ) : null}
-        {panelPosition === 'bottom' ? (
-          <InspectPanel
-            visible={isVisible}
-            position="bottom"
-            onTogglePosition={togglePanelPosition}
-            onClose={hide}
-            onClearTab={clearTab}
-            onRecover={handleInspectorRecover}
-            onShare={shareData}
-            onShareNetworkEntry={shareNetworkEntry}
-            networkEntries={networkEntries}
-            errors={errors}
-            logs={logs}
-          />
-        ) : null}
+        {panelPosition === 'bottom' ? inspectPanel : null}
         <InspectorErrorBoundary onRecover={handleInspectorRecover}>
           <InspectBubble count={totalCount} onPress={toggle} hidden={isVisible} />
         </InspectorErrorBoundary>

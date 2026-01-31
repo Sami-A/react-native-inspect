@@ -17,7 +17,7 @@
     "typecheck": "tsc -p tsconfig.build.json --noEmit",
     "bundle": "esbuild src/index.ts --bundle --platform=node --format=cjs --external:react --external:react-native --outfile=lib/index.js",
     "types": "dts-bundle-generator -o lib/index.d.ts src/index.ts",
-    "obfuscate": "javascript-obfuscator lib/index.js --output lib/index.js --compact true --self-defending true --string-array true --string-array-encoding base64"
+    "obfuscate": "javascript-obfuscator lib/index.js --output lib/index.js --compact true --self-defending false --debug-protection false --control-flow-flattening false --dead-code-injection false --rename-globals false --string-array false --identifier-names-generator hexadecimal"
   },
   "peerDependencies": {
     "react": ">=16.8",

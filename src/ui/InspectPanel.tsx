@@ -533,6 +533,7 @@ export function InspectPanel({
     <Animated.View
       style={[
         styles.shell,
+        position === "top" ? styles.shellTop : styles.shellBottom,
         { height: heightAnim },
         !visible ? styles.shellHidden : null,
       ]}
@@ -561,12 +562,14 @@ export function InspectPanel({
             behavior={Platform.OS === "ios" ? "padding" : "height"}
             style={styles.keyboardAvoider}
           >
-            <SafeAreaView
-              style={[
-                styles.safeArea,
-                position === "top" ? styles.safeAreaTop : styles.safeAreaBottom,
-              ]}
-            >
+            {(() => {
+              const Wrapper = position === "top" ? View : SafeAreaView;
+              const wrapperStyle =
+                position === "top"
+                  ? [styles.safeArea, styles.safeAreaTopMinimal]
+                  : [styles.safeArea, styles.safeAreaBottom];
+              return (
+                <Wrapper style={wrapperStyle}>
               {position === "bottom" ? (
                 <View
                   style={styles.handleContainer}
@@ -585,7 +588,12 @@ export function InspectPanel({
                   ) : null}
                 </View>
               ) : null}
-              <View style={styles.header}>
+              <View
+                style={[
+                  styles.header,
+                  position === "top" ? styles.headerTopPosition : null,
+                ]}
+              >
                 <Text style={styles.title}>Inspect</Text>
                 <Pressable onPress={onClose} style={styles.headerButton}>
                   <Text style={styles.headerButtonText}>Close</Text>
@@ -799,7 +807,9 @@ export function InspectPanel({
                   ) : null}
                 </View>
               ) : null}
-            </SafeAreaView>
+                </Wrapper>
+              );
+            })()}
           </KeyboardAvoidingView>
         </InspectorErrorBoundary>
       </View>
@@ -1118,6 +1128,7 @@ function StorageDetailModal({
               value={entry.value}
               emptyText="Empty value."
               layout="scroll"
+              scrollAxis="both"
             />
           )}
         </View>
@@ -1177,8 +1188,13 @@ function FilterDropdown<T extends string>({
 const styles = StyleSheet.create({
   shell: {
     backgroundColor: colors.shell,
-    paddingTop: spacing.md,
     overflow: "hidden",
+  },
+  shellTop: {
+    paddingTop: 0,
+  },
+  shellBottom: {
+    paddingTop: spacing.md,
   },
   shellHidden: {
     paddingTop: 0,
@@ -1219,6 +1235,12 @@ const styles = StyleSheet.create({
   safeAreaTop: {
     paddingTop: Platform.OS === "android" ? (StatusBar.currentHeight ?? 0) : 0,
   },
+  safeAreaTopMinimal: {
+    paddingTop:
+      Platform.OS === "android"
+        ? (StatusBar.currentHeight ?? 24)
+        : 44,
+  },
   safeAreaBottom: {
     paddingBottom: Platform.OS === "android" ? spacing.lg : 0,
   },
@@ -1257,6 +1279,9 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
+  },
+  headerTopPosition: {
+    paddingTop: spacing.xs,
   },
   title: {
     color: colors.text,

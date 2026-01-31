@@ -8,6 +8,7 @@ type DataBlockProps = {
   value?: unknown;
   emptyText?: string;
   layout?: 'wrap' | 'scroll';
+  scrollAxis?: 'horizontal' | 'both';
 };
 
 type ParsedValue =
@@ -21,6 +22,7 @@ export function DataBlock({
   value,
   emptyText = 'No data captured.',
   layout = 'wrap',
+  scrollAxis = 'horizontal',
 }: DataBlockProps) {
   const parsed = useMemo(() => parseValue(value), [value]);
   const wrapStrings = layout === 'wrap';
@@ -35,6 +37,7 @@ export function DataBlock({
         {renderScrollable(
           <CollapsibleText text={parsed.text} wrapStrings={wrapStrings} />,
           layout,
+          scrollAxis,
         )}
       </View>
     );
@@ -43,14 +46,42 @@ export function DataBlock({
   return (
     <View style={styles.jsonContainer}>
       {parsed.label ? <Text style={styles.jsonLabel}>{parsed.label}</Text> : null}
-      {renderScrollable(<JsonTree data={parsed.data} layout={layout} />, layout)}
+      {renderScrollable(
+        <JsonTree data={parsed.data} layout={layout} />,
+        layout,
+        scrollAxis,
+      )}
     </View>
   );
 }
 
-function renderScrollable(content: React.ReactNode, layout: 'wrap' | 'scroll') {
+function renderScrollable(
+  content: React.ReactNode,
+  layout: 'wrap' | 'scroll',
+  scrollAxis: 'horizontal' | 'both',
+) {
   if (layout !== 'scroll') {
     return content;
+  }
+
+  if (scrollAxis === 'both') {
+    return (
+      <ScrollView
+        style={styles.verticalScroll}
+        contentContainerStyle={styles.verticalContent}
+        showsVerticalScrollIndicator
+        nestedScrollEnabled
+      >
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator
+          contentContainerStyle={styles.horizontalContent}
+          nestedScrollEnabled
+        >
+          {content}
+        </ScrollView>
+      </ScrollView>
+    );
   }
 
   return (
@@ -338,6 +369,12 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xs,
     alignSelf: 'flex-start',
     minWidth: '100%',
+  },
+  verticalScroll: {
+    alignSelf: 'stretch',
+  },
+  verticalContent: {
+    paddingBottom: spacing.xs,
   },
   nodeBlock: {
     marginBottom: spacing.xs,

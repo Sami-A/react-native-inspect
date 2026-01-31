@@ -29,8 +29,8 @@ jobs:
       - name: Build
         run: yarn build
 
-      - name: Obfuscate
-        run: yarn obfuscate
+      #- name: Obfuscate
+      #  run: yarn obfuscate
 
       - name: Publish
         run: npm publish
