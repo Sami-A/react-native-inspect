@@ -1,5 +1,5 @@
 {
-  "name": "@sami-a/react-native-inspect",
+  "name": "@live-inspect/react-native-inspect",
   "version": "0.0.1",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
@@ -8,8 +8,13 @@
     "lib/index.js",
     "lib/index.d.ts"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sami-a/react-native-inspect.git"
+  },
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
   },
   "scripts": {
     "build": "yarn clean && yarn typecheck && yarn bundle && yarn types",
