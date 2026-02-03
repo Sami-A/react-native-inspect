@@ -45,6 +45,7 @@ export interface NetworkSummaryEntry {
 
 export interface InspectConfig {
   enabled: boolean;
+  bubbleVisible?: boolean;
   maxNetworkEntries: number;
   maxErrors: number;
   maxLogs: number;
@@ -64,6 +65,7 @@ export interface InspectContextValue {
   networkEntries: NetworkEntry[];
   errors: ErrorEntry[];
   logs: LogEntry[];
+  bubbleVisible: boolean;
   log: (message: string, data?: unknown, level?: LogLevel) => void;
   reportError: (error: unknown, context?: Record<string, unknown>) => void;
   clearAll: () => void;
@@ -71,4 +73,7 @@ export interface InspectContextValue {
   show: () => void;
   hide: () => void;
   toggle: () => void;
+  showBubble: () => void;
+  hideBubble: () => void;
+  toggleBubble: () => void;
 }

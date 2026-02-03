@@ -34,11 +34,13 @@ import { InspectPanel } from './ui/InspectPanel';
 
 export type InspectProviderProps = React.PropsWithChildren<{
   enabled?: boolean;
+  bubbleVisible?: boolean;
   config?: Partial<InspectConfig>;
 }>;
 
 const DEFAULT_CONFIG: InspectConfig = {
   enabled: false,
+  bubbleVisible: true,
   maxNetworkEntries: 50,
   maxErrors: 50,
   maxLogs: 100,
@@ -50,6 +52,7 @@ const noopContext: InspectContextValue = {
   networkEntries: [],
   errors: [],
   logs: [],
+  bubbleVisible: false,
   log: () => undefined,
   reportError: () => undefined,
   clearAll: () => undefined,
@@ -63,6 +66,9 @@ const noopContext: InspectContextValue = {
   show: () => undefined,
   hide: () => undefined,
   toggle: () => undefined,
+  showBubble: () => undefined,
+  hideBubble: () => undefined,
+  toggleBubble: () => undefined,
 };
 
 const InspectContext = createContext<InspectContextValue>(noopContext);
@@ -73,11 +79,12 @@ type InspectProviderEnabledProps = React.PropsWithChildren<{
 
 type InspectTabKey = 'logs' | 'network' | 'errors';
 
-export function InspectProvider({ enabled, config, children }: InspectProviderProps) {
+export function InspectProvider({ enabled, bubbleVisible, config, children }: InspectProviderProps) {
   const resolvedConfig: InspectConfig = {
     ...DEFAULT_CONFIG,
     ...config,
     enabled: enabled ?? config?.enabled ?? DEFAULT_CONFIG.enabled,
+    bubbleVisible: bubbleVisible ?? config?.bubbleVisible ?? DEFAULT_CONFIG.bubbleVisible,
   };
 
   if (!resolvedConfig.enabled) {
@@ -99,6 +106,9 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
   const [errors, setErrors] = useState<ErrorEntry[]>([]);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [isVisible, setIsVisible] = useState(false);
+  const [isBubbleVisible, setIsBubbleVisible] = useState(
+    config.bubbleVisible ?? DEFAULT_CONFIG.bubbleVisible,
+  );
   const [panelPosition, setPanelPosition] = useState(config.panelPosition);
 
   useEffect(() => {
@@ -116,6 +126,14 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
   useEffect(() => {
     setPanelPosition(config.panelPosition);
   }, [config.panelPosition]);
+
+  useEffect(() => {
+    const nextBubbleVisible = config.bubbleVisible ?? DEFAULT_CONFIG.bubbleVisible;
+    setIsBubbleVisible(nextBubbleVisible);
+    if (!nextBubbleVisible) {
+      setIsVisible(false);
+    }
+  }, [config.bubbleVisible]);
 
   const handleNetworkCapture = useCallback(
     (entry: NetworkEntry) => {
@@ -222,9 +240,30 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
     };
   }, [networkEntries, errors, logs]);
 
-  const show = useCallback(() => setIsVisible(true), []);
+  const showBubble = useCallback(() => setIsBubbleVisible(true), []);
+  const hideBubble = useCallback(() => {
+    setIsVisible(false);
+    setIsBubbleVisible(false);
+  }, []);
+  const toggleBubble = useCallback(() => {
+    setIsBubbleVisible((prev) => {
+      const next = !prev;
+      if (!next) {
+        setIsVisible(false);
+      }
+      return next;
+    });
+  }, []);
+
+  const show = useCallback(() => {
+    setIsBubbleVisible(true);
+    setIsVisible(true);
+  }, []);
   const hide = useCallback(() => setIsVisible(false), []);
-  const toggle = useCallback(() => setIsVisible((prev) => !prev), []);
+  const toggle = useCallback(() => {
+    setIsBubbleVisible(true);
+    setIsVisible((prev) => !prev);
+  }, []);
   const togglePanelPosition = useCallback(() => {
     setPanelPosition((prev) => (prev === 'bottom' ? 'top' : 'bottom'));
   }, []);
@@ -276,6 +315,7 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
       networkEntries,
       errors,
       logs,
+      bubbleVisible: isBubbleVisible,
       log,
       reportError,
       clearAll,
@@ -283,11 +323,15 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
       show,
       hide,
       toggle,
+      showBubble,
+      hideBubble,
+      toggleBubble,
     };
   }, [
     networkEntries,
     errors,
     logs,
+    isBubbleVisible,
     log,
     reportError,
     clearAll,
@@ -295,13 +339,16 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
     show,
     hide,
     toggle,
+    showBubble,
+    hideBubble,
+    toggleBubble,
   ]);
 
   const totalCount = networkEntries.length + errors.length + logs.length;
 
   const inspectPanel = (
     <InspectPanel
-      visible={isVisible}
+      visible={isBubbleVisible && isVisible}
       position={panelPosition}
       onTogglePosition={togglePanelPosition}
       onClose={hide}
@@ -321,9 +368,11 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
         {panelPosition === 'top' ? inspectPanel : null}
         <View style={styles.appContent}>{children}</View>
         {panelPosition === 'bottom' ? inspectPanel : null}
-        <InspectorErrorBoundary onRecover={handleInspectorRecover}>
-          <InspectBubble count={totalCount} onPress={toggle} hidden={isVisible} />
-        </InspectorErrorBoundary>
+        {isBubbleVisible ? (
+          <InspectorErrorBoundary onRecover={handleInspectorRecover}>
+            <InspectBubble count={totalCount} onPress={toggle} hidden={isVisible} />
+          </InspectorErrorBoundary>
+        ) : null}
       </View>
     </InspectContext.Provider>
   );
