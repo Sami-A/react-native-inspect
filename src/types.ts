@@ -45,7 +45,7 @@ export interface NetworkSummaryEntry {
 
 export interface InspectConfig {
   enabled: boolean;
-  bubbleVisible?: boolean;
+  bubbleVisible: boolean;
   maxNetworkEntries: number;
   maxErrors: number;
   maxLogs: number;

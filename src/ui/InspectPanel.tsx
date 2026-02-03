@@ -1189,6 +1189,8 @@ const styles = StyleSheet.create({
   shell: {
     backgroundColor: colors.shell,
     overflow: "hidden",
+    zIndex: 9999,
+    elevation: 9999,
   },
   shellTop: {
     paddingTop: 0,
