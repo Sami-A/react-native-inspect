@@ -33,6 +33,12 @@ const Demo = () => {
       </Text>
       <View style={{ marginTop: 16 }}>
         <Button
+          title="Fetch sample"
+          onPress={() => fetch("https://jsonplaceholder.typicode.com/posts/1")}
+        />
+      </View>
+      <View style={{ marginTop: 12 }}>
+        <Button
           title="Trigger log"
           onPress={() => log("Example log", { at: Date.now() })}
         />
@@ -43,12 +49,7 @@ const Demo = () => {
           onPress={() => reportError(new Error("Example error"))}
         />
       </View>
-      <View style={{ marginTop: 12 }}>
-        <Button
-          title="Fetch sample"
-          onPress={() => fetch("https://jsonplaceholder.typicode.com/posts/1")}
-        />
-      </View>
+
       <View style={{ marginTop: 12 }}>
         <Button title="Seed storage" onPress={handleSeedStorage} />
       </View>

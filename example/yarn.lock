@@ -3548,7 +3548,7 @@ react-is@^18.0.0:
   integrity sha512-/LLMVyas0ljjAtoYiPqYiL8VWXzUUdThrmU5+n20DZv+a+ClRoevUzw5JxU+Ieh5/c87ytoTBV9G1FiKfNJdmg==
 
 "react-native-inspect@file:..":
-  version "0.0.1"
+  version "0.0.2"
 
 react-native@0.81.5:
   version "0.81.5"
