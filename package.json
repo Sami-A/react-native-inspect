@@ -12,6 +12,21 @@
     "type": "git",
     "url": "git+https://github.com/sami-a/react-native-inspect.git"
   },
+  "keywords": [
+    "react-native",
+    "debug",
+    "debugging",
+    "inspector",
+    "in-app",
+    "overlay",
+    "network",
+    "errors",
+    "logs",
+    "qa",
+    "apk",
+    "ipa",
+    "signed-builds"
+  ],
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org"
