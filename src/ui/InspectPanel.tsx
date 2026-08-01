@@ -7,7 +7,6 @@ import React, {
 } from "react";
 import {
   Animated,
-  findNodeHandle,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
@@ -26,7 +25,7 @@ import {
   View,
 } from "react-native";
 
-import { ErrorEntry, LogEntry, NetworkEntry } from "../types";
+import { ErrorEntry, LogEntry, NetworkEntry, StreamStatus } from "../types";
 import { safeStringify } from "../utils";
 import { InspectorErrorBoundary } from "./InspectorErrorBoundary";
 import { colors, fontSizes, radii, spacing } from "./styles";
@@ -49,6 +48,9 @@ type InspectPanelProps = {
   networkEntries: NetworkEntry[];
   errors: ErrorEntry[];
   logs: LogEntry[];
+  streamStatus?: StreamStatus;
+  onPairStream?: (input: string) => void;
+  onUnpairStream?: () => void;
 };
 
 type TabKey = "logs" | "network" | "errors" | "storage";
@@ -117,7 +119,46 @@ export function InspectPanel({
   networkEntries,
   errors,
   logs,
+  streamStatus,
+  onPairStream,
+  onUnpairStream,
 }: InspectPanelProps) {
+  const [streamInput, setStreamInput] = useState("");
+  const [streamModalVisible, setStreamModalVisible] = useState(false);
+  const streamPulseAnim = useRef(new Animated.Value(1)).current;
+
+  // Close the modal on the *transition* into paired, so a successful connect
+  // gets out of the way on its own. Opening it deliberately while already
+  // paired (to reach Disconnect) is not a transition, so it stays put.
+  const prevStreamState = useRef(streamStatus?.state);
+  useEffect(() => {
+    const was = prevStreamState.current;
+    prevStreamState.current = streamStatus?.state;
+    if (streamStatus?.state === "paired" && was !== "paired") {
+      setStreamModalVisible(false);
+      setStreamInput("");
+    }
+  }, [streamStatus?.state]);
+
+  useEffect(() => {
+    if (streamStatus?.state !== "paired") return;
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(streamPulseAnim, {
+          toValue: 0.25,
+          duration: 700,
+          useNativeDriver: true,
+        }),
+        Animated.timing(streamPulseAnim, {
+          toValue: 1,
+          duration: 700,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [streamStatus?.state, streamPulseAnim]);
   const { height: windowHeight } = useWindowDimensions();
   const { minHeight, maxHeight, defaultHeight } = useMemo(() => {
     const max = Math.max(320, Math.round(windowHeight * 0.92));
@@ -360,64 +401,82 @@ export function InspectPanel({
       const options = type === "status" ? statusOptions : methodOptions;
       const panelNode = panelRef.current;
       const triggerNode = triggerRef.current;
-      const panelHandle = panelNode ? findNodeHandle(panelNode) : null;
-      if (!panelNode || !triggerNode || !panelHandle) {
+      if (!panelNode || !triggerNode) {
         return;
       }
 
-      if (typeof (triggerNode as any).measureLayout !== "function") {
-        return;
+      const resolveMenuPosition = (
+        left: number,
+        top: number,
+        width: number,
+        height: number,
+        panelWidth: number,
+        panelHeight: number,
+      ) => {
+        if (
+          !isFiniteNumber(left) ||
+          !isFiniteNumber(top) ||
+          !isFiniteNumber(width) ||
+          !isFiniteNumber(height) ||
+          !isFiniteNumber(panelWidth) ||
+          !isFiniteNumber(panelHeight) ||
+          panelWidth <= 0 ||
+          panelHeight <= 0
+        ) {
+          return;
+        }
+
+        const menuWidth = Math.max(160, width);
+        const optionHeight = 36;
+        const menuPadding = spacing.sm * 2;
+        const targetHeight = Math.min(
+          panelHeight * 0.6,
+          options.length * optionHeight + menuPadding,
+        );
+        const spaceBelow = panelHeight - (top + height);
+        const spaceAbove = top;
+        const openDown =
+          spaceBelow >= targetHeight || spaceBelow >= spaceAbove;
+        const nextTop = openDown
+          ? top + height + spacing.xs
+          : Math.max(0, top - targetHeight - spacing.xs);
+        const nextLeft = clamp(left, 0, Math.max(0, panelWidth - menuWidth));
+
+        setOpenDropdown({
+          type,
+          top: nextTop,
+          left: nextLeft,
+          width: menuWidth,
+          maxHeight: targetHeight,
+        });
+      };
+
+      if (
+        typeof (panelNode as any).measureInWindow === "function" &&
+        typeof (triggerNode as any).measureInWindow === "function"
+      ) {
+        (panelNode as any).measureInWindow(
+          (
+            panelX: number,
+            panelY: number,
+            panelWidth: number,
+            panelHeight: number,
+          ) => {
+            (triggerNode as any).measureInWindow(
+              (x: number, y: number, width: number, height: number) => {
+                resolveMenuPosition(
+                  x - panelX,
+                  y - panelY,
+                  width,
+                  height,
+                  panelWidth,
+                  panelHeight,
+                );
+              },
+            );
+          },
+        );
       }
-
-      (triggerNode as any).measureLayout(
-        panelHandle,
-        (left: number, top: number, width: number, height: number) => {
-          if (
-            !isFiniteNumber(left) ||
-            !isFiniteNumber(top) ||
-            !isFiniteNumber(width) ||
-            !isFiniteNumber(height)
-          ) {
-            return;
-          }
-
-          const panelWidth = panelLayout.width;
-          const panelHeight = panelLayout.height;
-          if (
-            !isFiniteNumber(panelWidth) ||
-            !isFiniteNumber(panelHeight) ||
-            panelWidth <= 0 ||
-            panelHeight <= 0
-          ) {
-            return;
-          }
-
-          const menuWidth = Math.max(160, width);
-          const optionHeight = 36;
-          const menuPadding = spacing.sm * 2;
-          const targetHeight = Math.min(
-            panelHeight * 0.6,
-            options.length * optionHeight + menuPadding,
-          );
-          const spaceBelow = panelHeight - (top + height);
-          const spaceAbove = top;
-          const openDown =
-            spaceBelow >= targetHeight || spaceBelow >= spaceAbove;
-          const nextTop = openDown
-            ? top + height + spacing.xs
-            : Math.max(0, top - targetHeight - spacing.xs);
-          const nextLeft = clamp(left, 0, Math.max(0, panelWidth - menuWidth));
-
-          setOpenDropdown({
-            type,
-            top: nextTop,
-            left: nextLeft,
-            width: menuWidth,
-            maxHeight: targetHeight,
-          });
-        },
-        () => undefined,
-      );
     },
     [
       methodOptions,
@@ -595,9 +654,47 @@ export function InspectPanel({
                 ]}
               >
                 <Text style={styles.title}>Inspect</Text>
-                <Pressable onPress={onClose} style={styles.headerButton}>
-                  <Text style={styles.headerButtonText}>Close</Text>
-                </Pressable>
+                <View style={styles.headerActions}>
+                  {onPairStream ? (
+                    <Pressable
+                      style={styles.streamHeaderButton}
+                      onPress={() => setStreamModalVisible(true)}
+                      accessibilityLabel={
+                        streamStatus?.state === "paired"
+                          ? `Streaming to ${streamStatus.name}`
+                          : streamStatus?.state === "unpaired"
+                            ? "Disconnected — reconnect to Hatch"
+                            : "Connect to Hatch"
+                      }
+                    >
+                      {streamStatus?.state === "paired" ? (
+                        <>
+                          <Animated.View
+                            style={[
+                              styles.streamDot,
+                              { opacity: streamPulseAnim },
+                            ]}
+                          />
+                          <Text
+                            style={styles.headerButtonText}
+                            numberOfLines={1}
+                          >
+                            Streaming to {streamStatus.name}
+                          </Text>
+                        </>
+                      ) : (
+                        <Text style={styles.headerButtonText}>
+                          {streamStatus?.state === "unpaired"
+                            ? "Reconnect"
+                            : "Connect"}
+                        </Text>
+                      )}
+                    </Pressable>
+                  ) : null}
+                  <Pressable onPress={onClose} style={styles.headerButton}>
+                    <Text style={styles.headerButtonText}>Close</Text>
+                  </Pressable>
+                </View>
               </View>
 
               <View style={styles.tabBar}>
@@ -725,6 +822,20 @@ export function InspectPanel({
                 errorMessage={storageModalError}
                 onClose={() => setStorageModal(null)}
               />
+              {onPairStream ? (
+                <StreamPairModal
+                  visible={streamModalVisible}
+                  status={streamStatus}
+                  input={streamInput}
+                  onChangeInput={setStreamInput}
+                  onConnect={() => onPairStream(streamInput)}
+                  onDisconnect={() => {
+                    onUnpairStream?.();
+                    setStreamModalVisible(false);
+                  }}
+                  onClose={() => setStreamModalVisible(false)}
+                />
+              ) : null}
               {openDropdown ? (
                 <View style={styles.dropdownOverlay} pointerEvents="box-none">
                   <Pressable
@@ -827,6 +938,15 @@ function isFiniteNumber(value: number): boolean {
 
 function normalizeQuery(query: string): string {
   return query.trim().toLowerCase();
+}
+
+function formatStreamStatus(status?: StreamStatus): string {
+  if (!status || status.state === "idle") return "not streaming";
+  if (status.state === "searching") return "searching…";
+  if (status.state === "paired") return `paired to ${status.name}`;
+  if (status.state === "unpaired")
+    return "Hatch dropped the connection — reconnect with a new code.";
+  return status.message;
 }
 
 function filterLogs(entries: LogEntry[], query: string): LogEntry[] {
@@ -1137,6 +1257,88 @@ function StorageDetailModal({
   );
 }
 
+type StreamPairModalProps = {
+  visible: boolean;
+  status?: StreamStatus;
+  input: string;
+  onChangeInput: (value: string) => void;
+  onConnect: () => void;
+  onDisconnect: () => void;
+  onClose: () => void;
+};
+
+function StreamPairModal({
+  visible,
+  status,
+  input,
+  onChangeInput,
+  onConnect,
+  onDisconnect,
+  onClose,
+}: StreamPairModalProps) {
+  const isPaired = status?.state === "paired";
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+    >
+      <Pressable style={styles.storageModalBackdrop} onPress={onClose}>
+        <Pressable style={styles.storageModalCard} onPress={() => undefined}>
+          <View style={styles.storageModalHeader}>
+            <Text style={styles.storageModalTitle}>
+              {isPaired ? "Streaming to Hatch" : "Connect to Hatch"}
+            </Text>
+            <Pressable onPress={onClose} style={styles.storageModalClose}>
+              <Text style={styles.storageModalCloseText}>Cancel</Text>
+            </Pressable>
+          </View>
+          {isPaired && status?.state === "paired" ? (
+            <>
+              <Text style={styles.streamModalStatus}>
+                Streaming to {status.name}
+              </Text>
+              <Pressable
+                style={[styles.footerButton, styles.streamModalButton]}
+                onPress={onDisconnect}
+              >
+                <Text style={styles.footerButtonText}>Disconnect</Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <TextInput
+                value={input}
+                onChangeText={onChangeInput}
+                onSubmitEditing={onConnect}
+                placeholder="6-digit code or host:port:code"
+                placeholderTextColor={colors.muted}
+                style={styles.streamModalInput}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoFocus
+                clearButtonMode="while-editing"
+                returnKeyType="go"
+              />
+              <Text style={styles.streamModalStatus} numberOfLines={2}>
+                {formatStreamStatus(status)}
+              </Text>
+              <Pressable
+                style={[styles.footerButton, styles.streamModalButton]}
+                onPress={onConnect}
+              >
+                <Text style={styles.footerButtonText}>Connect</Text>
+              </Pressable>
+            </>
+          )}
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
 type DropdownType = "status" | "method";
 
 type DropdownState = {
@@ -1167,7 +1369,7 @@ function FilterDropdown<T extends string>({
   return (
     <View style={styles.dropdownRoot}>
       <Text style={styles.filterLabel}>{label}</Text>
-      <View ref={triggerRef}>
+      <View ref={triggerRef} collapsable={false}>
         <Pressable
           style={styles.dropdownTrigger}
           onPress={() => {
@@ -1470,6 +1672,49 @@ const styles = StyleSheet.create({
   storageModalStatus: {
     color: colors.muted,
     fontSize: fontSizes.sm,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  streamHeaderButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.pillBorder,
+    backgroundColor: colors.pillBg,
+    marginRight: spacing.sm,
+    maxWidth: 170,
+  },
+  streamDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.success,
+    marginRight: spacing.xs,
+  },
+  streamModalInput: {
+    height: 40,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.pillBorder,
+    backgroundColor: colors.pillBg,
+    paddingHorizontal: spacing.md,
+    color: colors.text,
+    fontSize: fontSizes.sm,
+    marginBottom: spacing.sm,
+  },
+  streamModalStatus: {
+    color: colors.muted,
+    fontSize: fontSizes.xs,
+    marginBottom: spacing.md,
+  },
+  streamModalButton: {
+    alignSelf: "flex-start",
+    marginRight: 0,
   },
   footer: {
     flexDirection: "row",

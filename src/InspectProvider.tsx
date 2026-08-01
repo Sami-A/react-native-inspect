@@ -7,10 +7,11 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Share, StyleSheet, View } from 'react-native';
+import { AppState, Share, StyleSheet, View } from 'react-native';
 
 import { installErrorInterceptor, uninstallErrorInterceptor } from './errorInterceptor';
 import { installFetchInterceptor, uninstallFetchInterceptor } from './fetchInterceptor';
+import { createStreamer, STREAM_FLUSH_MS } from './stream';
 import {
   ErrorEntry,
   InspectConfig,
@@ -20,6 +21,7 @@ import {
   LogLevel,
   NetworkEntry,
   NetworkSummaryEntry,
+  StreamStatus,
 } from './types';
 import {
   CircularBuffer,
@@ -69,6 +71,9 @@ const noopContext: InspectContextValue = {
   showBubble: () => undefined,
   hideBubble: () => undefined,
   toggleBubble: () => undefined,
+  streamStatus: undefined,
+  pairStream: () => undefined,
+  unpairStream: () => undefined,
 };
 
 const InspectContext = createContext<InspectContextValue>(noopContext);
@@ -111,6 +116,16 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
   );
   const [panelPosition, setPanelPosition] = useState(config.panelPosition);
 
+  const streamEnabled = Boolean(config.stream) && config.stream?.enabled !== false;
+  const streamerRef = useRef<ReturnType<typeof createStreamer> | null>(null);
+  if (streamEnabled && !streamerRef.current) {
+    streamerRef.current = createStreamer();
+  }
+  const streamer = streamerRef.current;
+  const [streamStatus, setStreamStatus] = useState<StreamStatus | undefined>(
+    () => streamer?.status(),
+  );
+
   useEffect(() => {
     setNetworkEntries(networkBuffer.getAll());
   }, [networkBuffer]);
@@ -139,16 +154,18 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
     (entry: NetworkEntry) => {
       networkBuffer.upsert(entry);
       setNetworkEntries(networkBuffer.getAll());
+      streamer?.enqueue('net', entry);
     },
-    [networkBuffer],
+    [networkBuffer, streamer],
   );
 
   const handleErrorCapture = useCallback(
     (entry: ErrorEntry) => {
       errorBuffer.push(entry);
       setErrors(errorBuffer.getAll());
+      streamer?.enqueue('error', entry);
     },
-    [errorBuffer],
+    [errorBuffer, streamer],
   );
 
   const log = useCallback(
@@ -163,8 +180,9 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
 
       logBuffer.push(entry);
       setLogs(logBuffer.getAll());
+      streamer?.enqueue('log', entry);
     },
-    [logBuffer],
+    [logBuffer, streamer],
   );
 
   const reportError = useCallback(
@@ -188,9 +206,21 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
 
       errorBuffer.push(entry);
       setErrors(errorBuffer.getAll());
+      streamer?.enqueue('error', entry);
     },
-    [errorBuffer],
+    [errorBuffer, streamer],
   );
+
+  const pairStream = useCallback(
+    (input: string) => {
+      void streamer?.pair(input);
+    },
+    [streamer],
+  );
+
+  const unpairStream = useCallback(() => {
+    streamer?.unpair();
+  }, [streamer]);
 
   const clearNetwork = useCallback(() => {
     networkBuffer.clear();
@@ -310,6 +340,28 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
     };
   }, [handleNetworkCapture, handleErrorCapture, config.maxBodySize]);
 
+  useEffect(() => {
+    if (!streamer) return;
+
+    return streamer.subscribe(setStreamStatus);
+  }, [streamer]);
+
+  useEffect(() => {
+    if (!streamer) return;
+
+    const interval = setInterval(() => streamer.flush(), STREAM_FLUSH_MS);
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        streamer.onForeground();
+      }
+    });
+
+    return () => {
+      clearInterval(interval);
+      subscription.remove();
+    };
+  }, [streamer]);
+
   const contextValue = useMemo<InspectContextValue>(() => {
     return {
       networkEntries,
@@ -326,6 +378,9 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
       showBubble,
       hideBubble,
       toggleBubble,
+      streamStatus,
+      pairStream,
+      unpairStream,
     };
   }, [
     networkEntries,
@@ -342,6 +397,9 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
     showBubble,
     hideBubble,
     toggleBubble,
+    streamStatus,
+    pairStream,
+    unpairStream,
   ]);
 
   const totalCount = networkEntries.length + errors.length + logs.length;
@@ -359,15 +417,25 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
       networkEntries={networkEntries}
       errors={errors}
       logs={logs}
+      streamStatus={streamEnabled ? streamStatus : undefined}
+      onPairStream={streamEnabled ? pairStream : undefined}
+      onUnpairStream={streamEnabled ? unpairStream : undefined}
     />
   );
 
   return (
     <InspectContext.Provider value={contextValue}>
       <View style={styles.container} pointerEvents="box-none">
-        {panelPosition === 'top' ? inspectPanel : null}
         <View style={styles.appContent}>{children}</View>
-        {panelPosition === 'bottom' ? inspectPanel : null}
+        <View
+          style={[
+            styles.panelDock,
+            panelPosition === 'top' ? styles.panelDockTop : styles.panelDockBottom,
+          ]}
+          pointerEvents="box-none"
+        >
+          {inspectPanel}
+        </View>
         {isBubbleVisible ? (
           <InspectorErrorBoundary onRecover={handleInspectorRecover}>
             <InspectBubble count={totalCount} onPress={toggle} hidden={isVisible} />
@@ -454,5 +522,19 @@ const styles = StyleSheet.create({
   },
   appContent: {
     flex: 1,
+  },
+  // Docked as an absolute overlay, not a flex sibling: the panel's height is
+  // animated on open/close/drag, and a plain flex sibling resizes appContent
+  // on every animation frame, which is what read as the main app "shaking".
+  panelDock: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+  },
+  panelDockTop: {
+    top: 0,
+  },
+  panelDockBottom: {
+    bottom: 0,
   },
 });
