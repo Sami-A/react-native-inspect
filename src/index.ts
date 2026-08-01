@@ -8,4 +8,8 @@ export type {
   LogLevel,
   InspectExport,
   NetworkSummaryEntry,
+  InspectStreamConfig,
+  StreamStatus,
 } from './types';
+export { parseStreamInput } from './stream';
+export type { ParsedStreamInput } from './stream';

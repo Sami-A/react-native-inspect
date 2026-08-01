@@ -97,6 +97,13 @@ export function installFetchInterceptor(
   };
 }
 
+// Used by stream.ts so its /ping, /pair, /ingest calls bypass this very
+// interceptor — otherwise each flush would generate a NetworkEntry, which
+// gets enqueued, which triggers another flush: an infinite feedback loop.
+export function getOriginalFetch(): typeof fetch {
+  return originalFetch ?? globalThis.fetch;
+}
+
 export function uninstallFetchInterceptor(): void {
   if (!isInstalled) {
     return;

@@ -43,6 +43,10 @@ export interface NetworkSummaryEntry {
   lastError?: string;
 }
 
+export interface InspectStreamConfig {
+  enabled?: boolean;
+}
+
 export interface InspectConfig {
   enabled: boolean;
   bubbleVisible: boolean;
@@ -51,6 +55,7 @@ export interface InspectConfig {
   maxLogs: number;
   maxBodySize: number;
   panelPosition: 'top' | 'bottom';
+  stream?: InspectStreamConfig;
 }
 
 export interface InspectExport {
@@ -60,6 +65,13 @@ export interface InspectExport {
   errors: ErrorEntry[];
   logs: LogEntry[];
 }
+
+export type StreamStatus =
+  | { state: 'idle' }
+  | { state: 'searching' }
+  | { state: 'paired'; name: string }
+  | { state: 'unpaired' }
+  | { state: 'error'; message: string };
 
 export interface InspectContextValue {
   networkEntries: NetworkEntry[];
@@ -76,4 +88,7 @@ export interface InspectContextValue {
   showBubble: () => void;
   hideBubble: () => void;
   toggleBubble: () => void;
+  streamStatus?: StreamStatus;
+  pairStream: (input: string) => void;
+  unpairStream: () => void;
 }
