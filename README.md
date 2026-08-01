@@ -32,6 +32,14 @@ reportError(new Error("Payment failed"), { screen: "Checkout" });
 toggleBubble();
 ```
 
+### Screenshots
+
+<div style="display:flex; gap:12px; background:transparent; padding:12px; border-radius:12px;">
+  <img src="assets/01.png" alt="Inspector bubble closed" width="200" style="border-radius:10px; box-shadow:0 1px 3px rgba(0,0,0,0.25), 0 0 0 1px rgba(255,255,255,0.08);" />
+  <img src="assets/02.png" alt="Inspector open" width="200" style="border-radius:10px; box-shadow:0 1px 3px rgba(0,0,0,0.25), 0 0 0 1px rgba(255,255,255,0.08);" />
+  <img src="assets/03.png" alt="Inspector resized large" width="200" style="border-radius:10px; box-shadow:0 1px 3px rgba(0,0,0,0.25), 0 0 0 1px rgba(255,255,255,0.08);" />
+</div>
+
 ### InspectProvider options
 
 | Prop | Type | Default | Description |

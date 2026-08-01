@@ -9,6 +9,8 @@ web-build/
 # Build output
 lib/
 
+docs/
+
 # OS / editor
 .DS_Store
 .idea/
