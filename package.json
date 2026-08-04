@@ -1,12 +1,13 @@
 {
   "name": "@live-inspect/react-native-inspect",
-  "version": "0.0.3",
+  "version": "0.1.0",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
   "react-native": "lib/index.js",
   "files": [
     "lib/index.js",
-    "lib/index.d.ts"
+    "lib/index.d.ts",
+    "assets"
   ],
   "repository": {
     "type": "git",
