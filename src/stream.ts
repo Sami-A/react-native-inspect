@@ -14,6 +14,11 @@ const SWEEP_BUDGET_MS = 1000;
 const SWEEP_CONCURRENCY = 64;
 const RECONNECT_BACKOFF_MS = 3000;
 const HEARTBEAT_MS = 5000;
+// A single failed reconnect is usually a blip (Wi-Fi hiccup, Mac asleep for a
+// second). Several in a row means Hatch is genuinely gone — quit, off the
+// network — and no 401 will ever arrive to clear the pairing, so we give up on
+// it ourselves rather than clinging to a dead host across reloads forever.
+const MAX_RECONNECT_FAILURES = 2;
 
 type QueueItem = { kind: 'net' | 'log' | 'error'; entry: NetworkEntry | LogEntry | ErrorEntry };
 
@@ -40,6 +45,47 @@ export function parseStreamInput(raw: string): ParsedStreamInput {
 }
 
 const UNREACHABLE_MESSAGE = "can't reach your Mac on this network — paste the code from Hatch instead";
+
+const PERSIST_KEY = '__hatch_inspect_stream_v1';
+
+type PersistedPairing = { token: string; host: string; port: number; name: string };
+
+type KVStorage = {
+  getItem(key: string): Promise<string | null>;
+  setItem(key: string, value: string): Promise<void>;
+  removeItem(key: string): Promise<void>;
+};
+
+// Same optional-dependency shape as InspectPanel's storage adapter: a JS
+// reload wipes createStreamer()'s closure, so without persistence every
+// refresh forces the user back through the 6-digit pairing flow. AsyncStorage
+// is already an optional peer here (InspectPanel reads it the same way) —
+// no new dependency, just remembering what pairing already produced.
+function getPairingStorage(): KVStorage | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const mod = require('@react-native-async-storage/async-storage');
+    const storage = mod?.default ?? mod;
+    if (storage && typeof storage.getItem === 'function' && typeof storage.setItem === 'function') {
+      return storage as KVStorage;
+    }
+  } catch {
+    // package not installed — pairing just won't survive a reload
+  }
+  return null;
+}
+
+function persistPairing(next: PersistedPairing): void {
+  const storage = getPairingStorage();
+  if (!storage) return;
+  void storage.setItem(PERSIST_KEY, JSON.stringify(next)).catch(() => {});
+}
+
+function clearPersistedPairing(): void {
+  const storage = getPairingStorage();
+  if (!storage) return;
+  void storage.removeItem(PERSIST_KEY).catch(() => {});
+}
 
 // `platform` defaults to the real Platform but is injectable so this stays a
 // pure function callers (and tests) can exercise without touching react-native.
@@ -135,6 +181,7 @@ export function createStreamer() {
   let status: StreamStatus = { state: 'idle' };
   let reconnecting = false;
   let backoffUntil = 0;
+  let reconnectFailures = 0;
   const queue = new CircularBuffer<QueueItem>(QUEUE_CAPACITY);
   const listeners = new Set<(status: StreamStatus) => void>();
 
@@ -175,9 +222,12 @@ export function createStreamer() {
       }
       token = json.token;
       hostPort = { host, port };
+      reconnectFailures = 0;
       // Hatch's own hostname (from /pair) beats the sweep's guess, which
       // beats the bare host:port fallback for a direct paste.
-      setStatus({ state: 'paired', name: json.name ?? name ?? `${host}:${port}` });
+      const pairedName = json.name ?? name ?? `${host}:${port}`;
+      setStatus({ state: 'paired', name: pairedName });
+      persistPairing({ token, host, port, name: pairedName });
     } catch {
       setStatus({ state: 'error', message: 'pairing failed' });
     }
@@ -223,11 +273,14 @@ export function createStreamer() {
     hostPort = null;
     lastCode = null;
     backoffUntil = 0;
+    reconnectFailures = 0;
+    clearPersistedPairing();
     setStatus({ state: 'idle' });
   }
 
   async function reconnect(): Promise<void> {
     if (reconnecting || !token) return;
+    const activeToken = token;
     reconnecting = true;
     backoffUntil = Date.now() + RECONNECT_BACKOFF_MS;
     try {
@@ -237,19 +290,64 @@ export function createStreamer() {
         const name = await probePing(hostPort.host, hostPort.port, controller.signal);
         clearTimeout(timer);
         if (name) {
+          reconnectFailures = 0;
           return; // transient blip, same host:port still answers
         }
       }
       const found = await sweepForHatch();
       if (found) {
+        reconnectFailures = 0;
         hostPort = { host: found.host, port: PORT };
         setStatus({ state: 'paired', name: found.name });
+        // Host's IP moved (Mac hopped networks/DHCP renewed) — same token,
+        // new address, so the persisted entry needs updating too.
+        persistPairing({ token: activeToken, host: found.host, port: PORT, name: found.name });
+      } else if (++reconnectFailures >= MAX_RECONNECT_FAILURES) {
+        // Hatch is gone for good as far as we can tell. Drop the pairing so
+        // the next reload starts clean; nulling `token` also makes every
+        // later reconnect() early-return, so the retries actually stop.
+        token = null;
+        hostPort = null;
+        clearPersistedPairing();
+        setStatus({ state: 'unpaired' });
       } else {
         setStatus({ state: 'error', message: UNREACHABLE_MESSAGE });
       }
     } finally {
       reconnecting = false;
     }
+  }
+
+  // Restores a pairing saved by a previous launch so a JS reload/refresh
+  // doesn't force the user back through the 6-digit code every time. If the
+  // saved host is dead, falls through to the same sweep reconnect() uses —
+  // which also means a restored-but-dead pairing gets evicted once
+  // MAX_RECONNECT_FAILURES is hit, instead of surviving every reload.
+  async function restore(): Promise<void> {
+    const storage = getPairingStorage();
+    if (!storage) return;
+    let saved: PersistedPairing | null = null;
+    try {
+      const raw = await storage.getItem(PERSIST_KEY);
+      saved = raw ? (JSON.parse(raw) as PersistedPairing) : null;
+    } catch {
+      saved = null;
+    }
+    if (!saved?.token || !saved.host || !saved.port) return;
+
+    token = saved.token;
+    hostPort = { host: saved.host, port: saved.port };
+    setStatus({ state: 'searching' });
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+    const name = await probePing(saved.host, saved.port, controller.signal);
+    clearTimeout(timer);
+    if (name) {
+      setStatus({ state: 'paired', name: saved.name || name });
+      return;
+    }
+    await reconnect();
   }
 
   let flushing = false;
@@ -277,6 +375,7 @@ export function createStreamer() {
       });
       if (res.status === 401) {
         token = null;
+        clearPersistedPairing();
         setStatus({ state: 'unpaired' });
         return;
       }
@@ -300,6 +399,8 @@ export function createStreamer() {
       void reconnect();
     }
   }
+
+  void restore();
 
   return { pair, enqueue, status: () => status, subscribe, unpair, onForeground, flush };
 }
