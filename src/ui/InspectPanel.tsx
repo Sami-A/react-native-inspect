@@ -34,7 +34,7 @@ import { ErrorList } from "./ErrorList";
 import { LogList } from "./LogList";
 import { NetworkList } from "./NetworkList";
 import { StorageEntry, StorageList } from "./StorageList";
-import { DockIcon, RefreshIcon, ShareIcon } from "./icons";
+import { CloseIcon, DockIcon, RefreshIcon, ShareIcon } from "./icons";
 
 type InspectPanelProps = {
   visible: boolean;
@@ -588,6 +588,39 @@ export function InspectPanel({
   const footerIconLabel = activeTab === "storage" ? "Copy storage" : "Share";
   const footerIcon = <ShareIcon />;
 
+  // Dock + close always travel together, in whichever row is visually topmost.
+  const cornerControls = (
+    <View style={styles.cornerControls}>
+      {onTogglePosition ? (
+        <Pressable
+          onPress={onTogglePosition}
+          style={styles.cornerButton}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityLabel="Dock inspector to bottom"
+        >
+          <DockIcon position={position} />
+        </Pressable>
+      ) : null}
+      <Pressable
+        onPress={onClose}
+        style={styles.cornerButton}
+        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        accessibilityLabel="Close inspector"
+      >
+        <CloseIcon />
+      </Pressable>
+    </View>
+  );
+
+  const handleRow = (
+    <View style={styles.handleContainer} {...handleResponder.panHandlers}>
+      <View style={styles.handleBar} />
+      {position === "bottom" ? (
+        <View style={styles.handleCorner}>{cornerControls}</View>
+      ) : null}
+    </View>
+  );
+
   return (
     <Animated.View
       style={[
@@ -629,24 +662,7 @@ export function InspectPanel({
                   : [styles.safeArea, styles.safeAreaBottom];
               return (
                 <Wrapper style={wrapperStyle}>
-              {position === "bottom" ? (
-                <View
-                  style={styles.handleContainer}
-                  {...handleResponder.panHandlers}
-                >
-                  <View style={styles.handleBar} />
-                  {onTogglePosition ? (
-                    <Pressable
-                      onPress={onTogglePosition}
-                      style={styles.handleDockToggle}
-                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                      accessibilityLabel="Dock inspector to bottom"
-                    >
-                      <DockIcon position={position} />
-                    </Pressable>
-                  ) : null}
-                </View>
-              ) : null}
+              {position === "bottom" ? handleRow : null}
               <View
                 style={[
                   styles.header,
@@ -691,9 +707,7 @@ export function InspectPanel({
                       )}
                     </Pressable>
                   ) : null}
-                  <Pressable onPress={onClose} style={styles.headerButton}>
-                    <Text style={styles.headerButtonText}>Close</Text>
-                  </Pressable>
+                  {position === "top" ? cornerControls : null}
                 </View>
               </View>
 
@@ -900,24 +914,7 @@ export function InspectPanel({
                   </View>
                 </View>
               ) : null}
-              {position === "top" ? (
-                <View
-                  style={styles.handleContainer}
-                  {...handleResponder.panHandlers}
-                >
-                  <View style={styles.handleBar} />
-                  {onTogglePosition ? (
-                    <Pressable
-                      onPress={onTogglePosition}
-                      style={styles.handleDockToggle}
-                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                      accessibilityLabel="Dock inspector to bottom"
-                    >
-                      <DockIcon position={position} />
-                    </Pressable>
-                  ) : null}
-                </View>
-              ) : null}
+              {position === "top" ? handleRow : null}
                 </Wrapper>
               );
             })()}
@@ -1458,13 +1455,28 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
     backgroundColor: colors.surfaceAlt,
   },
-  handleDockToggle: {
+  // top/bottom: 0 spans the FULL row rather than an inset sub-box. Insetting by
+  // spacing.sm on each side left only a 4px box for a 20px icon to centre
+  // within by overflowing symmetrically — correct in the algebra, but that
+  // margin is thin enough that on-device pixel rounding broke the symmetry,
+  // which is what made the X drift off-centre only in this (bottom-docked) row.
+  handleCorner: {
     position: "absolute",
     right: spacing.lg,
-    top: spacing.sm,
-    bottom: spacing.sm,
-    paddingHorizontal: spacing.xs,
-    backgroundColor: "transparent",
+    top: 0,
+    bottom: 0,
+    justifyContent: "center",
+  },
+  cornerControls: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+  },
+  // No horizontal padding: it inset the icons a further spacing.xs from the
+  // panel's right edge than the stream pill below them, which is what made the
+  // two look out of line. cornerControls' gap already separates the icons from
+  // each other, and hitSlop keeps the touch target big without adding width.
+  cornerButton: {
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1491,14 +1503,6 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: fontSizes.lg,
     fontWeight: "700",
-  },
-  headerButton: {
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.pillBorder,
-    backgroundColor: colors.pillBg,
   },
   headerButtonText: {
     color: colors.text,
@@ -1676,6 +1680,7 @@ const styles = StyleSheet.create({
   headerActions: {
     flexDirection: "row",
     alignItems: "center",
+    gap: spacing.sm,
   },
   streamHeaderButton: {
     flexDirection: "row",
@@ -1686,7 +1691,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.pillBorder,
     backgroundColor: colors.pillBg,
-    marginRight: spacing.sm,
+    // Spacing to whatever follows comes from headerActions' gap. As a margin it
+    // also applied when the pill was last in the row, pushing it spacing.sm
+    // further from the right edge than the icons above it.
     maxWidth: 170,
   },
   streamDot: {
