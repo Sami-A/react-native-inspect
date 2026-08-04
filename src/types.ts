@@ -56,6 +56,10 @@ export interface InspectConfig {
   maxBodySize: number;
   panelPosition: 'top' | 'bottom';
   stream?: InspectStreamConfig;
+  // How many fingers must land at once to open the inspector from anywhere in
+  // the host app. 0 disables it. Safe to leave on: the provider observes the
+  // touch without ever capturing it, so the app still gets every gesture.
+  openGestureFingers?: number;
 }
 
 export interface InspectExport {

@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { AppState, Share, StyleSheet, View } from 'react-native';
+import { AppState, GestureResponderEvent, Share, StyleSheet, View } from 'react-native';
 
 import { installErrorInterceptor, uninstallErrorInterceptor } from './errorInterceptor';
 import { installFetchInterceptor, uninstallFetchInterceptor } from './fetchInterceptor';
@@ -48,7 +48,19 @@ const DEFAULT_CONFIG: InspectConfig = {
   maxLogs: 100,
   maxBodySize: 32 * 1024,
   panelPosition: 'bottom',
+  // Three at once: a one- or two-finger touch is ordinary app input, a
+  // three-finger one essentially never is, so this can stay on without
+  // shadowing a real gesture.
+  openGestureFingers: 3,
 };
+
+// The emulator route in: four taps on one spot, each within half a second of the
+// last. Four is past ordinary double/triple-tap UI (a fast double-tap-to-like
+// or triple-tap-to-zoom stops at 2-3), and pinning taps to one spot (within
+// about a finger's width) rules out ordinary taps on different controls.
+const OPEN_TAP_COUNT = 4;
+const OPEN_TAP_WINDOW_MS = 500;
+const OPEN_TAP_SLOP = 40;
 
 const noopContext: InspectContextValue = {
   networkEntries: [],
@@ -423,9 +435,68 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
     />
   );
 
+  // Opening the inspector used to mean navigating to one of the few screens
+  // wired to toggleBubble(), which is no help when the thing worth inspecting
+  // is on some other screen. This makes the gesture global without putting
+  // anything on top of the app: onStartShouldSetResponderCapture fires for
+  // every touch anywhere inside, and returning false always means the responder
+  // still goes to whatever the user actually touched — the app keeps every
+  // gesture, this only counts fingers on the way past. toggle() rather than
+  // show(), so the same gesture also closes it — otherwise the only way out
+  // once opened by gesture is the panel's own Close button.
+  //
+  // Emulators can't do the finger gesture at all: the Android emulator tops out
+  // at two pointers (Ctrl-drag) and the iOS Simulator at two (Option-drag), so
+  // three fingers is unreachable with a mouse. Hence the second way in — a burst
+  // of taps on one spot, which a mouse does trivially and a real user never does
+  // by accident. Both routes are observed the same passive way.
+  const openGestureFingers = config.openGestureFingers ?? DEFAULT_CONFIG.openGestureFingers ?? 0;
+  const tapBurst = useRef({ count: 0, at: 0, x: 0, y: 0 });
+  // toggle() forces the bubble on so the panel it reveals is reachable, but
+  // never turns it back off — fine for the bubble's own tap, but a gesture that
+  // opens with no bubble on screen (host set bubbleVisible: false) would leave
+  // one floating after closing. Gesture close should restore whatever the host
+  // configured, not just hide the panel.
+  const toggleFromGesture = useCallback(() => {
+    setIsVisible((prev) => {
+      const next = !prev;
+      setIsBubbleVisible(next ? true : config.bubbleVisible ?? DEFAULT_CONFIG.bubbleVisible);
+      return next;
+    });
+  }, [config.bubbleVisible]);
+  const handleOpenGesture = useCallback(
+    (event: GestureResponderEvent) => {
+      const touch = event.nativeEvent;
+      if (openGestureFingers > 0 && touch.touches.length >= openGestureFingers) {
+        tapBurst.current.count = 0;
+        toggleFromGesture();
+        return false;
+      }
+
+      const now = Date.now();
+      const previous = tapBurst.current;
+      const continues =
+        now - previous.at < OPEN_TAP_WINDOW_MS
+        && Math.abs(touch.pageX - previous.x) < OPEN_TAP_SLOP
+        && Math.abs(touch.pageY - previous.y) < OPEN_TAP_SLOP;
+      const count = continues ? previous.count + 1 : 1;
+      tapBurst.current = { count, at: now, x: touch.pageX, y: touch.pageY };
+      if (count >= OPEN_TAP_COUNT) {
+        tapBurst.current.count = 0;
+        toggleFromGesture();
+      }
+      return false;
+    },
+    [openGestureFingers, toggleFromGesture],
+  );
+
   return (
     <InspectContext.Provider value={contextValue}>
-      <View style={styles.container} pointerEvents="box-none">
+      <View
+        style={styles.container}
+        pointerEvents="box-none"
+        onStartShouldSetResponderCapture={handleOpenGesture}
+      >
         <View style={styles.appContent}>{children}</View>
         <View
           style={[
