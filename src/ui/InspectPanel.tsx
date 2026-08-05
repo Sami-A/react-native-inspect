@@ -51,6 +51,12 @@ type InspectPanelProps = {
   streamStatus?: StreamStatus;
   onPairStream?: (input: string) => void;
   onUnpairStream?: () => void;
+  // How much room the app should give up to the panel, reported only at rest:
+  // when an open/close animation starts (its target is known up front) and when
+  // a resize drag ends. Never per frame — the host insets the app with padding,
+  // and doing that on every frame of an animation or a drag is exactly what read
+  // as the app shaking. See panelDock in InspectProvider.
+  onHeightSettled?: (height: number) => void;
 };
 
 type TabKey = "logs" | "network" | "errors" | "storage";
@@ -122,6 +128,7 @@ export function InspectPanel({
   streamStatus,
   onPairStream,
   onUnpairStream,
+  onHeightSettled,
 }: InspectPanelProps) {
   const [streamInput, setStreamInput] = useState("");
   const [streamModalVisible, setStreamModalVisible] = useState(false);
@@ -213,17 +220,24 @@ export function InspectPanel({
     lastOpenHeight.current = clamped;
     if (visible) {
       heightAnim.setValue(clamped);
+      // A rotation or a keyboard-driven window change can re-clamp the height
+      // without any animation or gesture; the app's inset has to follow.
+      onHeightSettled?.(clamped);
     }
-  }, [minHeight, maxHeight, heightAnim, visible]);
+  }, [minHeight, maxHeight, heightAnim, visible, onHeightSettled]);
 
   useEffect(() => {
     const toValue = visible ? lastOpenHeight.current : 0;
+    // Reported before the animation rather than on its completion: the target is
+    // known now, so the app reflows once, in step with the panel sliding in or
+    // out, instead of sitting covered for 220ms and then jumping.
+    onHeightSettled?.(toValue);
     Animated.timing(heightAnim, {
       toValue,
       duration: 220,
       useNativeDriver: false,
     }).start();
-  }, [heightAnim, visible]);
+  }, [heightAnim, visible, onHeightSettled]);
 
   const handleResponder = useMemo(
     () =>
@@ -233,6 +247,9 @@ export function InspectPanel({
         onPanResponderGrant: () => {
           dragStartHeight.current = lastOpenHeight.current;
         },
+        // The drag itself only moves the panel, which overlaps the app for the
+        // length of the gesture. Insetting the app on every frame instead would
+        // re-lay out every screen under it 60 times a second — the shaking.
         onPanResponderMove: (_, gesture) => {
           const delta = position === "bottom" ? -gesture.dy : gesture.dy;
           const next = clamp(
@@ -252,6 +269,7 @@ export function InspectPanel({
           );
           lastOpenHeight.current = next;
           heightAnim.setValue(next);
+          onHeightSettled?.(next);
         },
         onPanResponderTerminate: (_, gesture) => {
           const delta = position === "bottom" ? -gesture.dy : gesture.dy;
@@ -262,9 +280,10 @@ export function InspectPanel({
           );
           lastOpenHeight.current = next;
           heightAnim.setValue(next);
+          onHeightSettled?.(next);
         },
       }),
-    [heightAnim, maxHeight, minHeight, position],
+    [heightAnim, maxHeight, minHeight, position, onHeightSettled],
   );
 
   const tabs = useMemo(() => {

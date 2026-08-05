@@ -33,6 +33,7 @@ import {
 import { InspectBubble } from './ui/InspectBubble';
 import { InspectorErrorBoundary } from './ui/InspectorErrorBoundary';
 import { InspectPanel } from './ui/InspectPanel';
+import { colors } from './ui/styles';
 
 export type InspectProviderProps = React.PropsWithChildren<{
   enabled?: boolean;
@@ -127,6 +128,10 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
     config.bubbleVisible ?? DEFAULT_CONFIG.bubbleVisible,
   );
   const [panelPosition, setPanelPosition] = useState(config.panelPosition);
+  // Height the app gives up to the docked panel, so the two share the screen the
+  // way DevTools shares a browser window instead of the panel sitting on top of
+  // the app. Only ever set at rest — see onHeightSettled in InspectPanel.
+  const [panelInset, setPanelInset] = useState(0);
 
   const streamEnabled = Boolean(config.stream) && config.stream?.enabled !== false;
   const streamerRef = useRef<ReturnType<typeof createStreamer> | null>(null);
@@ -432,6 +437,7 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
       streamStatus={streamEnabled ? streamStatus : undefined}
       onPairStream={streamEnabled ? pairStream : undefined}
       onUnpairStream={streamEnabled ? unpairStream : undefined}
+      onHeightSettled={setPanelInset}
     />
   );
 
@@ -497,7 +503,31 @@ function InspectProviderEnabled({ config, children }: InspectProviderEnabledProp
         pointerEvents="box-none"
         onStartShouldSetResponderCapture={handleOpenGesture}
       >
-        <View style={styles.appContent}>{children}</View>
+        <View
+          style={[
+            styles.appContent,
+            panelPosition === 'top'
+              ? { paddingTop: panelInset }
+              : { paddingBottom: panelInset },
+          ]}
+        >
+          {children}
+        </View>
+        {/* Fills the strip the app has vacated. At rest the panel covers it
+            exactly; it shows only while a resize drag is shrinking the panel,
+            since the inset is not given back until the finger lifts — and a
+            sliver of panel-coloured background there reads as the panel, where
+            a hole through to whatever is behind would read as a glitch. */}
+        {panelInset > 0 ? (
+          <View
+            style={[
+              styles.insetFiller,
+              panelPosition === 'top' ? styles.panelDockTop : styles.panelDockBottom,
+              { height: panelInset },
+            ]}
+            pointerEvents="none"
+          />
+        ) : null}
         <View
           style={[
             styles.panelDock,
@@ -594,13 +624,24 @@ const styles = StyleSheet.create({
   appContent: {
     flex: 1,
   },
-  // Docked as an absolute overlay, not a flex sibling: the panel's height is
-  // animated on open/close/drag, and a plain flex sibling resizes appContent
-  // on every animation frame, which is what read as the main app "shaking".
+  // Absolutely positioned, but NOT an overlay that covers the app: appContent is
+  // padded by the same height above (panelInset), so the app really does end
+  // where the panel begins. The reason the panel isn't a plain flex sibling is
+  // timing, not layering — its height is animated on open/close and driven frame
+  // by frame during a resize drag, and a flex sibling would re-lay out every
+  // screen under it on each of those frames, which is what read as the app
+  // shaking. The inset lands once, at rest; only mid-gesture does the panel
+  // briefly overlap.
   panelDock: {
     position: 'absolute',
     left: 0,
     right: 0,
+  },
+  insetFiller: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    backgroundColor: colors.shell,
   },
   panelDockTop: {
     top: 0,
