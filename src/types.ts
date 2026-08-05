@@ -73,7 +73,11 @@ export interface InspectExport {
 export type StreamStatus =
   | { state: 'idle' }
   | { state: 'searching' }
-  | { state: 'paired'; name: string }
+  // `paused` means Hatch is paired and healthy but its inspector isn't showing
+  // the Live tab, so uploads are held on the device. A flag on 'paired' rather
+  // than a state of its own: it isn't a different connection, and every
+  // `state === 'paired'` check in the UI stays correct.
+  | { state: 'paired'; name: string; paused?: boolean }
   | { state: 'unpaired' }
   | { state: 'error'; message: string };
 

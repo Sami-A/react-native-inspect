@@ -14,6 +14,11 @@ const SWEEP_BUDGET_MS = 1000;
 const SWEEP_CONCURRENCY = 64;
 const RECONNECT_BACKOFF_MS = 3000;
 const HEARTBEAT_MS = 5000;
+// While paused, the keepalive is also the "may I resume yet?" poll, so it runs
+// tighter than the idle heartbeat: this interval is the delay between reopening
+// Hatch's inspector and the held rows arriving. Still ~1 empty request per 2s
+// against up to 4 batches-with-bodies per second, which is the point.
+const PAUSED_POLL_MS = 2000;
 // A single failed reconnect is usually a blip (Wi-Fi hiccup, Mac asleep for a
 // second). Several in a row means Hatch is genuinely gone — quit, off the
 // network — and no 401 will ever arrive to clear the pairing, so we give up on
@@ -182,6 +187,9 @@ export function createStreamer() {
   let reconnecting = false;
   let backoffUntil = 0;
   let reconnectFailures = 0;
+  // Hatch says nobody is looking at the Live tab (inspector closed, or switched
+  // to another tab). Capture carries on into `queue` — only the upload stops.
+  let paused = false;
   const queue = new CircularBuffer<QueueItem>(QUEUE_CAPACITY);
   const listeners = new Set<(status: StreamStatus) => void>();
 
@@ -214,7 +222,7 @@ export function createStreamer() {
         }),
       });
       const json = (await res.json().catch(() => null)) as
-        | { token?: string; name?: string; error?: string }
+        | { token?: string; name?: string; error?: string; paused?: boolean }
         | null;
       if (!res.ok || !json?.token) {
         setStatus({ state: 'error', message: json?.error ?? 'pairing failed' });
@@ -223,10 +231,14 @@ export function createStreamer() {
       token = json.token;
       hostPort = { host, port };
       reconnectFailures = 0;
+      // Pairing against a Hatch whose inspector is shut is possible (its code
+      // stops expiring while closed), so honour the flag from the first moment
+      // rather than streaming one batch into a buffer nobody is reading.
+      paused = json.paused === true;
       // Hatch's own hostname (from /pair) beats the sweep's guess, which
       // beats the bare host:port fallback for a direct paste.
       const pairedName = json.name ?? name ?? `${host}:${port}`;
-      setStatus({ state: 'paired', name: pairedName });
+      setStatus({ state: 'paired', name: pairedName, paused });
       persistPairing({ token, host, port, name: pairedName });
     } catch {
       setStatus({ state: 'error', message: 'pairing failed' });
@@ -274,6 +286,7 @@ export function createStreamer() {
     lastCode = null;
     backoffUntil = 0;
     reconnectFailures = 0;
+    paused = false;
     clearPersistedPairing();
     setStatus({ state: 'idle' });
   }
@@ -355,12 +368,18 @@ export function createStreamer() {
   async function flush(): Promise<void> {
     if (flushing || !token || !hostPort) return;
     if (Date.now() < backoffUntil) return;
-    const items = queue.getAll();
+    // Paused: hold everything captured since the pause and send nothing but a
+    // keepalive, which doubles as the poll that learns when to resume. Faster
+    // than the idle heartbeat because this one gates how quickly the table comes
+    // back to life once the inspector is reopened — the queue is not read here,
+    // let alone cleared, so nothing is lost by waiting.
+    const items = paused ? [] : queue.getAll();
     // Empty queue: Hatch drops the session after 30s of silence, so send a
     // keepalive (empty batch) at most once per HEARTBEAT_MS instead of every
     // flush tick — that'd be 4 req/s of pure noise.
     if (items.length === 0) {
-      if (Date.now() - lastHeartbeatAt < HEARTBEAT_MS) return;
+      const interval = paused ? PAUSED_POLL_MS : HEARTBEAT_MS;
+      if (Date.now() - lastHeartbeatAt < interval) return;
       lastHeartbeatAt = Date.now();
     } else {
       queue.clear();
@@ -382,9 +401,20 @@ export function createStreamer() {
       if (!res.ok) {
         throw new Error(`ingest failed: ${res.status}`);
       }
+      const json = (await res.json().catch(() => null)) as { paused?: boolean } | null;
+      const wasPaused = paused;
+      // An older Hatch answers without the field; treat that as "not paused" so
+      // this lib keeps streaming to it exactly as it used to.
+      paused = json?.paused === true;
       if (status.state !== 'paired') {
-        setStatus({ state: 'paired', name: `${hostPort.host}:${hostPort.port}` });
+        setStatus({ state: 'paired', name: `${hostPort.host}:${hostPort.port}`, paused });
+      } else if (paused !== wasPaused) {
+        setStatus({ ...status, paused });
       }
+      // Resuming: don't sit out the rest of the poll interval. The held queue
+      // goes on the very next tick (250ms), so reopening the inspector fills the
+      // table straight away instead of after a beat of nothing.
+      if (wasPaused && !paused) lastHeartbeatAt = 0;
     } catch {
       // Fire-and-forget: a dropped batch is lost (it's still visible in the
       // local buffers), we just kick off a reconnect for next time.

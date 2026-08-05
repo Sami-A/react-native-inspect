@@ -147,8 +147,14 @@ export function InspectPanel({
     }
   }, [streamStatus?.state]);
 
+  const streamPaused = streamStatus?.state === "paired" && streamStatus.paused === true;
   useEffect(() => {
-    if (streamStatus?.state !== "paired") return;
+    // A pulsing dot reads as traffic moving. Hold it steady and dimmed while
+    // paused — the connection is alive, nothing is being sent.
+    if (streamStatus?.state !== "paired" || streamPaused) {
+      streamPulseAnim.setValue(streamPaused ? 0.35 : 1);
+      return;
+    }
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(streamPulseAnim, {
@@ -165,7 +171,7 @@ export function InspectPanel({
     );
     loop.start();
     return () => loop.stop();
-  }, [streamStatus?.state, streamPulseAnim]);
+  }, [streamStatus?.state, streamPaused, streamPulseAnim]);
   const { height: windowHeight } = useWindowDimensions();
   const { minHeight, maxHeight, defaultHeight } = useMemo(() => {
     const max = Math.max(320, Math.round(windowHeight * 0.92));
@@ -714,7 +720,9 @@ export function InspectPanel({
                             style={styles.headerButtonText}
                             numberOfLines={1}
                           >
-                            Streaming to {streamStatus.name}
+                            {streamPaused
+                              ? "Paused"
+                              : `Streaming to ${streamStatus.name}`}
                           </Text>
                         </>
                       ) : (
@@ -957,12 +965,23 @@ function normalizeQuery(query: string): string {
 }
 
 function formatStreamStatus(status?: StreamStatus): string {
-  if (!status || status.state === "idle") return "not streaming";
-  if (status.state === "searching") return "searching…";
-  if (status.state === "paired") return `paired to ${status.name}`;
+  if (!status || status.state === "idle") return "Not streaming";
+  if (status.state === "searching") return "Searching…";
+  if (status.state === "paired") {
+    return status.paused
+      ? `Paused — ${status.name}'s inspector is closed`
+      : `Paired to ${status.name}`;
+  }
   if (status.state === "unpaired")
     return "Hatch dropped the connection — reconnect with a new code.";
-  return status.message;
+  // status.message comes from the server/streamer as a short lowercase reason
+  // ("expired", "wrong", "pairing failed") — capitalize it for display without
+  // touching the value itself, since callers elsewhere compare it verbatim.
+  return capitalizeFirst(status.message);
+}
+
+function capitalizeFirst(text: string): string {
+  return text.length ? text[0].toUpperCase() + text.slice(1) : text;
 }
 
 function filterLogs(entries: LogEntry[], query: string): LogEntry[] {
@@ -1314,7 +1333,9 @@ function StreamPairModal({
           {isPaired && status?.state === "paired" ? (
             <>
               <Text style={styles.streamModalStatus}>
-                Streaming to {status.name}
+                {status.paused
+                  ? `Paused — ${status.name}'s inspector is closed. Capturing locally; sends resume when it reopens.`
+                  : `Streaming to ${status.name}`}
               </Text>
               <Pressable
                 style={[styles.footerButton, styles.streamModalButton]}
@@ -1338,7 +1359,15 @@ function StreamPairModal({
                 clearButtonMode="while-editing"
                 returnKeyType="go"
               />
-              <Text style={styles.streamModalStatus} numberOfLines={2}>
+              <Text
+                style={[
+                  styles.streamModalStatus,
+                  status?.state === "error" || status?.state === "unpaired"
+                    ? styles.streamModalStatusError
+                    : null,
+                ]}
+                numberOfLines={2}
+              >
                 {formatStreamStatus(status)}
               </Text>
               <Pressable
@@ -1737,6 +1766,9 @@ const styles = StyleSheet.create({
     color: colors.muted,
     fontSize: fontSizes.xs,
     marginBottom: spacing.md,
+  },
+  streamModalStatusError: {
+    color: colors.danger,
   },
   streamModalButton: {
     alignSelf: "flex-start",
